@@ -11,9 +11,14 @@ RETURN : 'return' ;
 PACKAGE: 'package';
 IMPORT: 'import';
 PUBLIC: 'public';
+EXTENDS: 'extends';
+BOOLEAN: 'boolean';
+TRUE: 'true';
+FALSE: 'false';
+VOID: 'void';
 
 INTEGER : '0' | [1-9][0-9]* ;
-ID : [a-zA-Z]+ ;
+ID : [a-zA-Z][a-zA-Z0-9_]* ;
 
 WS : [ \t\n\r\f]+ -> skip ;
 
@@ -21,11 +26,11 @@ SINGLE_COMMENT: '//' ~[\r\n]*-> skip;
 BLOCK_COMMENT : '/*' .*? '*/' -> skip;
 
 program
-    : importDecl? packageDecl classNode=classDecl EOF
+    : importDecl* packageDecl classNode=classDecl EOF
     ;
 
 importDecl:
-    IMPORT ID ';'
+    IMPORT name+=ID ('.' name +=ID)* ';'
 ;
 
 //package is mandatory
@@ -34,9 +39,10 @@ packageDecl
     ;
 
 classDecl
-    : CLASS name=ID
+    : CLASS name=ID (EXTENDS parentName=ID)?
         '{'
-        methodDecl
+        varDecl*
+        methodDecl*
         '}'
     ;
 
@@ -49,12 +55,16 @@ param
 ;
 
 type
-    : name = INT;
+    : INT '[' ']' #IntArrayType
+    | INT #IntType
+    | BOOLEAN #BooleanType
+    | ID #ClassType
+    ;
 
 methodDecl locals[boolean isStatic=false]
     : visibility=PUBLIC (STATIC {$isStatic=true;})?
-        returnType = type name=ID
-        '(' params = param  ')'
+        (returnType = type | isVoid=VOID) methodName=ID
+        '(' (params += param (',' params += param)*)? ')'
         '{' varDecl* stmt* '}'
     ;
 
@@ -67,6 +77,8 @@ expr
     : expr op= '*' expr #BinaryExpr //
     | expr op= '+' expr #BinaryExpr //
     | value=INTEGER #IntegerLiteral //
+    | value=TRUE #TrueLiteral //
+    | value=FALSE #FalseLiteral //
     | name=ID #VarRefExpr //
     ;
 
