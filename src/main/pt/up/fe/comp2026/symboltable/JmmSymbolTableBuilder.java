@@ -99,6 +99,15 @@ public class JmmSymbolTableBuilder {
             this.imports.add(fullImport);
         }
 
+        for (String fullImport : imports){
+            boolean exists = importer.inClassPath(fullImport);
+            boolean isImplicit = importer.isImplicitImport(fullImport);
+            if (!exists && !isImplicit) {
+                reports.add(newError(root, "Import '" + fullImport + "' not found in classpath"));
+            }
+
+        }
+
         var methods = buildMethods(classDecl);
 
         var symbolTable = new JmmSymbolTable(this.imports, fullyQualifiedName, null, this.fields, methods, importer);
