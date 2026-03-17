@@ -117,8 +117,13 @@ public class JmmSymbolTableBuilder {
     private MethodSymbol buildMethod(JmmNode method) {
         var methodName = method.get("name");
 
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming return type of method is always int, and always has a single int parameter, needs to be expanded");
-        var returnType = TypeUtils.intType();
+        JmmType returnType;
+        if (method.hasAttribute("isVoid") && method.get("isVoid").equals("void")) {
+            returnType = JmmPrimitiveType.VOID;
+        } else {
+            JmmNode returnTypeNode = method.getChildren(TYPE).getFirst();
+            returnType = TypeUtils.convertType(returnTypeNode);
+        }
 
 
         var params = List.of(new Symbol(TypeUtils.intType(), method.getChildren(PARAM).getFirst().get(JmmAttributes.PARAM.NAME)));
