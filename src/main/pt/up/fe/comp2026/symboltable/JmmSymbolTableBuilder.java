@@ -125,9 +125,6 @@ public class JmmSymbolTableBuilder {
             returnType = TypeUtils.convertType(returnTypeNode);
         }
 
-
-        // var params = List.of(new Symbol(TypeUtils.intType(), method.getChildren(PARAM).getFirst().get(JmmAttributes.PARAM.NAME)));
-
         var params = method.getChildren(PARAM).stream()
                 .map(param -> {
                     String paramName = param.get("name");
@@ -138,9 +135,13 @@ public class JmmSymbolTableBuilder {
                 .toList();
 
 
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming all VarDecls are ints, needs to be expanded");
         var locals = method.getChildren(VAR_DECL).stream()
-                .map(varDecl -> new Symbol(TypeUtils.intType(), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+                .map(varDecl -> {
+                    String varName = varDecl.get("name");
+                    JmmNode varTypeNode = varDecl.getChildren(TYPE).getFirst();
+                    JmmType varType = TypeUtils.convertType(varTypeNode);
+                    return new Symbol(varType, varName);
+                })
                 .toList();
 
         var visibility =  Visibility.PUBLIC;
