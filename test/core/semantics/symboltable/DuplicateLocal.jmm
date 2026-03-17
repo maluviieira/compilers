@@ -1,0 +1,9 @@
+class DuplicateLocal {
+    public int foo() {
+        int a;
+        boolean a;
+        return 0;
+    }
+    public static void main(String[] args) { }
+}
+

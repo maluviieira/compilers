@@ -15,11 +15,13 @@ import pt.up.fe.comp.jmm.utils.Attributes;
 import pt.up.fe.comp2026.ast.NodeUtils;
 import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
+import pt.up.fe.comp2026.jmm.ast.JmmAttributes.*;
+import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
 import pt.up.fe.specs.util.SpecsCheck;
 
 import java.util.*;
 
-import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
+
 
 public class JmmSymbolTableBuilder {
 
@@ -57,7 +59,6 @@ public class JmmSymbolTableBuilder {
 
     private SymbolTableBuilderResult buildInternal() {
 
-
         var packageDecl = root.getChildren(PACKAGE_DECL).getFirst();
         var packagePathList = packageDecl.getObjectAsList("path", String.class);
         var packagePath = String.join(".", packagePathList);
@@ -74,10 +75,23 @@ public class JmmSymbolTableBuilder {
         }
         declaredClasses.put(className, fullyQualifiedName);
 
+        // FIELDS
+        // 1. get all var_decl children of the class declaration
+        var fieldNodes = classDecl.getChildren(VAR_DECL);
+
+        // 2. map those nodes to symbol objects
+        List<Symbol> fields = new ArrayList<>();
+        for (var node : fieldNodes) {
+            String name = node.get("name");
+            JmmNode typeNode = node.getChild(0);
+            JmmType type = TypeUtils.convertType(typeNode);
+
+            fields.add(new Symbol(type, name));
+        }
 
         var methods = buildMethods(classDecl);
 
-        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, null, Collections.emptyList(), methods, importer);
+        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, null, fields, methods, importer);
 
         return new SymbolTableBuilderResult(symbolTable, reports);
     }

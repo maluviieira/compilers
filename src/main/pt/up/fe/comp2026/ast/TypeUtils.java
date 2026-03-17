@@ -40,7 +40,7 @@ public class TypeUtils {
         return JmmPrimitiveType.INT;
     }
 
-    public JmmType convertType(JmmNode typeNode) {
+    public static JmmType convertType(JmmNode typeNode) {
         assert (TYPE.check(typeNode));
 
         System.out.println("[TODO] TypeUtils.convertType(): Implement for classes and arrays");
@@ -97,5 +97,7 @@ public class TypeUtils {
         System.out.println("[TODO] TypeUtils.getVarExprType(): Implement type inference for VarExpr. You will need to determine in which method the VarRef is and use the symbol table");
         return intType();
     }
+
+
 
 }
