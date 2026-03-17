@@ -30,6 +30,7 @@ public class JmmSymbolTableBuilder {
     public String className;
     private final List<Report> reports;
     private final List<String> imports;
+    private final List<Symbol> fields;
     private final Map<String, String> declaredClasses;
 
     /**
@@ -40,6 +41,7 @@ public class JmmSymbolTableBuilder {
         this.root = root;
         reports = new ArrayList<>();
         imports = new ArrayList<>();
+        fields = new ArrayList<>();
         declaredClasses = new HashMap<>();
         this.importer = Importer.fromThisClassPath();
     }
@@ -80,18 +82,26 @@ public class JmmSymbolTableBuilder {
         var fieldNodes = classDecl.getChildren(VAR_DECL);
 
         // 2. map those nodes to symbol objects
-        List<Symbol> fields = new ArrayList<>();
         for (var node : fieldNodes) {
             String name = node.get("name");
             JmmNode typeNode = node.getChild(0);
             JmmType type = TypeUtils.convertType(typeNode);
 
-            fields.add(new Symbol(type, name));
+            this.fields.add(new Symbol(type, name));
+        }
+
+        // IMPORTS
+        var importNodes = root.getChildren(IMPORT_DECL);
+        for (var node : importNodes) {
+            List<String> importPathList = node.getObjectAsList("name", String.class);
+            String fullImport = String.join(".", importPathList);
+
+            this.imports.add(fullImport);
         }
 
         var methods = buildMethods(classDecl);
 
-        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, null, fields, methods, importer);
+        var symbolTable = new JmmSymbolTable(this.imports, fullyQualifiedName, null, this.fields, methods, importer);
 
         return new SymbolTableBuilderResult(symbolTable, reports);
     }
