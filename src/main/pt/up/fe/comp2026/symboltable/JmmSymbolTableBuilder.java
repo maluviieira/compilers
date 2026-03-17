@@ -125,6 +125,7 @@ public class JmmSymbolTableBuilder {
 
     private MethodSymbol buildMethod(JmmNode method) {
         var methodName = method.get("name");
+        Set<String> seenNames = new HashSet<>();
 
         JmmType returnType;
         if (method.hasAttribute("isVoid") && method.get("isVoid").equals("void")) {
@@ -137,6 +138,9 @@ public class JmmSymbolTableBuilder {
         var params = method.getChildren(PARAM).stream()
                 .map(param -> {
                     String paramName = param.get("name");
+                    if (!seenNames.add(paramName)) {
+                        reports.add(newError(param, "Duplicate parameter name: " + paramName));
+                    }
                     JmmNode paramTypeNode = param.getChildren(TYPE).getFirst();
                     JmmType paramType = TypeUtils.convertType(paramTypeNode);
                     return new Symbol(paramType, paramName);
@@ -147,6 +151,9 @@ public class JmmSymbolTableBuilder {
         var locals = method.getChildren(VAR_DECL).stream()
                 .map(varDecl -> {
                     String varName = varDecl.get("name");
+                    if(!seenNames.add(varName)) {
+                        reports.add(newError(varDecl, "Duplicate local variable name: " + varName));
+                    }
                     JmmNode varTypeNode = varDecl.getChildren(TYPE).getFirst();
                     JmmType varType = TypeUtils.convertType(varTypeNode);
                     return new Symbol(varType, varName);
