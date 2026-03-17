@@ -126,7 +126,17 @@ public class JmmSymbolTableBuilder {
         }
 
 
-        var params = List.of(new Symbol(TypeUtils.intType(), method.getChildren(PARAM).getFirst().get(JmmAttributes.PARAM.NAME)));
+        // var params = List.of(new Symbol(TypeUtils.intType(), method.getChildren(PARAM).getFirst().get(JmmAttributes.PARAM.NAME)));
+
+        var params = method.getChildren(PARAM).stream()
+                .map(param -> {
+                    String paramName = param.get("name");
+                    JmmNode paramTypeNode = param.getChildren(TYPE).getFirst();
+                    JmmType paramType = TypeUtils.convertType(paramTypeNode);
+                    return new Symbol(paramType, paramName);
+                })
+                .toList();
+
 
         System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming all VarDecls are ints, needs to be expanded");
         var locals = method.getChildren(VAR_DECL).stream()
