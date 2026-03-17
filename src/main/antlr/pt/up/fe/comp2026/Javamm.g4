@@ -6,11 +6,17 @@ grammar Javamm;
 
 CLASS : 'class' ;
 INT : 'int' ;
+BOOLEAN : 'boolean' ;
 STATIC : 'static' ;
 RETURN : 'return' ;
 PACKAGE: 'package';
 IMPORT: 'import';
 PUBLIC: 'public';
+IF : 'if' ;
+ELSE : 'else' ;
+WHILE : 'while' ;
+TRUE : 'true' ;
+FALSE : 'false' ;
 
 INTEGER : '0' | [1-9][0-9]* ;
 ID : [a-zA-Z]+ ;
@@ -49,7 +55,9 @@ param
 ;
 
 type
-    : name = INT;
+    : name = INT
+    | name = BOOLEAN
+    ;
 
 methodDecl locals[boolean isStatic=false]
     : visibility=PUBLIC (STATIC {$isStatic=true;})?
@@ -59,16 +67,19 @@ methodDecl locals[boolean isStatic=false]
     ;
 
 stmt
-    : var = ID '=' expr ';' #AssignStmt //
-    | RETURN expr ';' #ReturnStmt
+    : var = ID '=' expr ';' #AssignStmt
+    | RETURN expr? ';' #ReturnStmt
+    | IF '(' expr ')' stmt (ELSE stmt)? #IfStmt
+    | WHILE '(' expr ')' stmt #WhileStmt
+    | '{' stmt* '}' #CompoundStmt
     ;
 
 expr
-    : expr op= '*' expr #BinaryExpr //
-    | expr op= '+' expr #BinaryExpr //
-    | value=INTEGER #IntegerLiteral //
-    | name=ID #VarRefExpr //
-    ;
-
-
-
+     : expr op=('==' | '!=' | '<' | '>' | '<=' | '>=') expr #BinaryExpr //
+     | expr op=('+' | '-') expr #BinaryExpr //
+     | expr op=('*' | '/' | '%') expr #BinaryExpr //
+     | value=INTEGER #IntegerLiteral //
+     | value=TRUE #BooleanLiteral //
+     | value=FALSE #BooleanLiteral //
+     | name=ID #VarRefExpr //
+     ;
