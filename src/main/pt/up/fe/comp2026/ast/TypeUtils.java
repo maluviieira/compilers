@@ -42,10 +42,18 @@ public class TypeUtils {
 
     public static JmmType convertType(JmmNode typeNode) {
         assert (TYPE.check(typeNode));
+        String kind = typeNode.getKind().toString();
 
-        System.out.println("[TODO] TypeUtils.convertType(): Implement for classes and arrays");
-        var name = typeNode.get("name");
-        return JmmPrimitiveType.fromString(name).orElseThrow();
+        return switch (kind) {
+            case "INT_TYPE" -> JmmPrimitiveType.INT;
+            case "BOOLEAN_TYPE" -> JmmPrimitiveType.BOOLEAN;
+            case "VOID_TYPE" -> JmmPrimitiveType.VOID;
+
+            case "INT_ARRAY_TYPE" ->  JmmArrayType.of(JmmPrimitiveType.INT);
+
+            // acho que falta class array type e object type
+            default -> throw new RuntimeException("Unknown type kind '" + kind + "' of node '" + typeNode + "'");
+        };
     }
 
 
