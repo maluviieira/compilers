@@ -9,6 +9,7 @@ import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmArrayType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmClassType;
 import pt.up.fe.comp.jmm.ast.JmmNode;
+import pt.up.fe.comp.jmm.ast.Kind;
 import pt.up.fe.comp2026.jmm.ast.JmmKind;
 import pt.up.fe.comp2026.symboltable.JmmSymbolTable;
 import pt.up.fe.specs.util.SpecsCheck;
@@ -47,22 +48,22 @@ public class TypeUtils {
 
     public JmmType convertType(JmmNode typeNode) {
         assert (TYPE.check(typeNode));
-        String kind = typeNode.getKind().toString();
+        Kind kind = typeNode.getKind();
 
         return switch (kind) {
-            case "INT_TYPE" -> JmmPrimitiveType.INT;
-            case "BOOLEAN_TYPE" -> JmmPrimitiveType.BOOLEAN;
-            case "VOID_TYPE" -> JmmPrimitiveType.VOID;
+            case INT_TYPE -> JmmPrimitiveType.INT;
+            case BOOLEAN_TYPE -> JmmPrimitiveType.BOOLEAN;
+            case VOID_TYPE -> JmmPrimitiveType.VOID;
 
-            case "INT_ARRAY_TYPE" ->  JmmArrayType.of(JmmPrimitiveType.INT);
+            case INT_ARRAY_TYPE ->  JmmArrayType.of(JmmPrimitiveType.INT);
             
-            case "CLASS_TYPE" -> {
+            case CLASS_TYPE -> {
                 String className = typeNode.get("name");
                 String fullyQualifiedName = resolveClassNameInternal(className);
                 yield JmmClassType.ofInstance(fullyQualifiedName, isImported(className));
             }
             
-            case "CLASS_ARRAY_TYPE" -> {
+            case CLASS_ARRAY_TYPE -> {
                 String className = typeNode.get("name");
                 String fullyQualifiedName = resolveClassNameInternal(className);
                 yield JmmArrayType.of(JmmClassType.ofInstance(fullyQualifiedName, isImported(className)));
