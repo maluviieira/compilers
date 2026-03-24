@@ -43,7 +43,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
     public OllirGeneratorVisitor(SymbolTable table) {
         this.table = table;
-        this.types = new TypeUtils(table);
+        this.types = TypeUtils.with(table);
         this.ollirTypes = new OptUtils(types);
         exprVisitor = new OllirExprGeneratorVisitor(table, ollirTypes);
         currentMethod = null;
@@ -57,7 +57,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(PACKAGE_DECL, this::visitPackageDecl);
         addVisit(CLASS_DECL, this::visitClass);
         addVisit(VAR_DECL, this::simpleVarDecl);
-        addVisit(PARAM, this::visitParam);
+        addVisit(METHOD_PARAM, this::visitParam);
         addVisit(METHOD_DECL, this::visitMethodDecl);
         addVisit(RETURN_STMT, this::visitReturn);
         addVisit(ASSIGN_STMT, this::visitAssignStmt);

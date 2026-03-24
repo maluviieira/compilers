@@ -1,0 +1,6 @@
+class DuplicateField {
+
+}
+    public static void main(String[] args) { }
+    boolean a;
+    int a;

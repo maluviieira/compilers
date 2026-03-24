@@ -15,11 +15,16 @@ import pt.up.fe.comp.jmm.utils.Attributes;
 import pt.up.fe.comp2026.ast.NodeUtils;
 import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
+import pt.up.fe.comp2026.jmm.ast.JmmAttributes.*;
+
+import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
+
+import pt.up.fe.comp2026.jmm.ast.JmmKind;
 import pt.up.fe.specs.util.SpecsCheck;
 
 import java.util.*;
 
-import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
+
 
 public class JmmSymbolTableBuilder {
 
@@ -28,6 +33,7 @@ public class JmmSymbolTableBuilder {
     public String className;
     private final List<Report> reports;
     private final List<String> imports;
+    private final List<Symbol> fields;
     private final Map<String, String> declaredClasses;
 
     /**
@@ -38,6 +44,7 @@ public class JmmSymbolTableBuilder {
         this.root = root;
         reports = new ArrayList<>();
         imports = new ArrayList<>();
+        fields = new ArrayList<>();
         declaredClasses = new HashMap<>();
         this.importer = Importer.fromThisClassPath();
     }
@@ -57,7 +64,6 @@ public class JmmSymbolTableBuilder {
 
     private SymbolTableBuilderResult buildInternal() {
 
-
         var packageDecl = root.getChildren(PACKAGE_DECL).getFirst();
         var packagePathList = packageDecl.getObjectAsList("path", String.class);
         var packagePath = String.join(".", packagePathList);
@@ -74,37 +80,135 @@ public class JmmSymbolTableBuilder {
         }
         declaredClasses.put(className, fullyQualifiedName);
 
+        // IMPORTS - process first so we can resolve types
+        var importNodes = root.getChildren(IMPORT_DECL);
+        for (var node : importNodes) {
+            List<String> importPathList = node.getObjectAsList("name", String.class);
+            String fullImport = String.join(".", importPathList);
 
-        var methods = buildMethods(classDecl);
+            // only add if not already present (de-duplicate)
+            if (!this.imports.contains(fullImport)) {
+                this.imports.add(fullImport);
+            }
+        }
 
-        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, null, Collections.emptyList(), methods, importer);
+        for (String fullImport : imports){
+            boolean exists = importer.inClassPath(fullImport);
+            boolean isImplicit = importer.isImplicitImport(fullImport);
+            if (!exists && !isImplicit) {
+                reports.add(newError(root, "Import '" + fullImport + "' not found in classpath"));
+            }
+
+        }
+
+        // FIELDS - process after imports so we can resolve type names
+        // 1. get all var_decl children of the class declaration
+        var fieldNodes = classDecl.getChildren(VAR_DECL);
+
+        // 2. map those nodes to symbol objects
+        TypeUtils typeUtils = new TypeUtils(fullyQualifiedName, this.imports, this.importer);
+        for (var node : fieldNodes) {
+            String name = node.get("name");
+            JmmNode typeNode = node.getChild(0);
+            JmmType type = typeUtils.convertType(typeNode);
+
+            this.fields.add(new Symbol(type, name));
+        }
+
+        var methods = buildMethods(classDecl, typeUtils);
+
+        // resolve super class name if present
+        String superFqn = null;
+        if (classDecl.hasAttribute("parentName")) {
+            String parentName = classDecl.get("parentName");
+
+            if (parentName.equals(className)) {
+                reports.add(newError(classDecl, "Class '" + className + "' cannot extend itself"));
+            }
+            
+            // resolve the parent class name using the same logic as class types
+            superFqn = typeUtils.resolveClassName(parentName);
+            
+            // check if the super class can be resolved
+            if (superFqn.equals(parentName) && !parentName.equals(className)) {
+                // the class name was not resolved to a fully qualified name
+                // check if it's an implicit import
+                if (!importer.isImplicitImport(parentName) && !importer.inClassPath(parentName)) {
+                    reports.add(newError(classDecl, "Super class '" + parentName + "' not found"));
+                }
+            }
+        }
+
+        var symbolTable = new JmmSymbolTable(this.imports, fullyQualifiedName, superFqn, this.fields, methods, importer);
 
         return new SymbolTableBuilderResult(symbolTable, reports);
     }
 
-    private List<MethodSymbol> buildMethods(JmmNode classDecl) {
+    private List<MethodSymbol> buildMethods(JmmNode classDecl, TypeUtils typeUtils) {
 
         return classDecl.getChildren(METHOD_DECL).stream()
-                .map(this::buildMethod)
+                .map(m -> buildMethod(m, typeUtils))
                 .toList();
 
     }
 
-    private MethodSymbol buildMethod(JmmNode method) {
-        var methodName = method.get("name");
+    private MethodSymbol buildMethod(JmmNode method, TypeUtils typeUtils) {
+        var methodName = method.get("methodName");
+        Set<String> seenNames = new HashSet<>();
 
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming return type of method is always int, and always has a single int parameter, needs to be expanded");
-        var returnType = TypeUtils.intType();
+        JmmType returnType;
+        JmmNode returnTypeNode = method.getChildren(METHOD_RETURN_TYPE).getFirst();
+        
+        // check if returnTypeNode has children (is a type) or is just void
+        var typeChildren = returnTypeNode.getChildren(TYPE);
+        if (typeChildren.isEmpty()) {
+            returnType = JmmPrimitiveType.VOID;
+        } else {
+            returnType = typeUtils.convertType(typeChildren.getFirst());
+        }
 
-
-        var params = List.of(new Symbol(TypeUtils.intType(), method.getChildren(PARAM).getFirst().get(JmmAttributes.PARAM.NAME)));
-
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming all VarDecls are ints, needs to be expanded");
-        var locals = method.getChildren(VAR_DECL).stream()
-                .map(varDecl -> new Symbol(TypeUtils.intType(), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+        // Get parameters either directly from METHOD_DECL or from PARAMETER_LIST child
+        List<JmmNode> paramNodes;
+        var paramListChildren = method.getChildren(PARAMETER_LIST);
+        if (!paramListChildren.isEmpty()) {
+            // Parameters are in a PARAMETER_LIST child
+            paramNodes = paramListChildren.getFirst().getChildren(JmmKind.METHOD_PARAM);
+        } else {
+            // Parameters are direct children (fallback for older grammar)
+            paramNodes = method.getChildren(JmmKind.METHOD_PARAM);
+        }
+        
+        var params = paramNodes.stream()
+                .map(param -> {
+                    String paramName = param.get("name");
+                    if (!seenNames.add(paramName)) {
+                        reports.add(newError(param, "Duplicate parameter name: " + paramName));
+                    }
+                    JmmNode paramTypeNode = param.getChildren(TYPE).getFirst();
+                    JmmType paramType = typeUtils.convertType(paramTypeNode);
+                    return new Symbol(paramType, paramName);
+                })
                 .toList();
 
-        var visibility =  Visibility.PUBLIC;
+
+        var locals = method.getChildren(VAR_DECL).stream()
+                .map(varDecl -> {
+                    String varName = varDecl.get("name");
+                    if(!seenNames.add(varName)) {
+                        reports.add(newError(varDecl, "Duplicate local variable name: " + varName));
+                    }
+                    JmmNode varTypeNode = varDecl.getChildren(TYPE).getFirst();
+                    JmmType varType = typeUtils.convertType(varTypeNode);
+                    return new Symbol(varType, varName);
+                })
+                .toList();
+
+        // Determine visibility
+        var visibility = Visibility.PACKAGE_PROTECTED;
+        if (method.hasAttribute("visibility") && method.get("visibility") != null) {
+            visibility = Visibility.PUBLIC;
+        }
+        
         var isStatic = method.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false);
         return new MethodSymbol(methodName, returnType, params, locals, isStatic, visibility);
     }
