@@ -18,25 +18,25 @@ FALSE: 'false';
 VOID: 'void';
 
 INTEGER : '0' | [1-9][0-9]* ;
-ID : [a-zA-Z][a-zA-Z0-9_]* ;
+ID : [a-zA-Z_$][a-zA-Z0-9_$]* ;
 
 WS : [ \t\n\r\f]+ -> skip ;
 
 SINGLE_COMMENT: '//' ~[\r\n]*-> skip;
 BLOCK_COMMENT : '/*' .*? '*/' -> skip;
 
+//package is mandatory
+packageDecl
+    : PACKAGE path += ID ('.' path +=ID)* ';'
+    ;
+
 program
-    : importDecl* packageDecl classNode=classDecl EOF
+    : packageDecl importDecl* classNode=classDecl EOF
     ;
 
 importDecl:
     IMPORT name+=ID ('.' name +=ID)* ';'
 ;
-
-//package is mandatory
-packageDecl
-    : PACKAGE path += ID ('.' path +=ID)* ';'
-    ;
 
 classDecl
     : CLASS name=ID (EXTENDS parentName=ID)?
@@ -50,7 +50,7 @@ varDecl
     : typeNode = type name=ID ';'
     ;
 
-param
+methodParam
     : typeNode = type name=ID
 ;
 
@@ -58,14 +58,25 @@ type
     : INT '[' ']' #IntArrayType
     | INT #IntType
     | BOOLEAN #BooleanType
+    | ID '[' ']' #ClassArrayType
     | ID #ClassType
+    | VOID #VoidType
     ;
 
 methodDecl locals[boolean isStatic=false]
-    : visibility=PUBLIC (STATIC {$isStatic=true;})?
-        (returnType = type | isVoid=VOID) methodName=ID
-        '(' (params += param (',' params += param)*)? ')'
+    : visibility=PUBLIC? (STATIC {$isStatic=true;})?
+        returnType=methodReturnType methodName=ID
+        '(' parameterList? ')'
         '{' varDecl* stmt* '}'
+    ;
+
+methodReturnType
+    : type
+    | VOID
+    ;
+
+parameterList
+    : params += methodParam (',' params += methodParam)*
     ;
 
 stmt

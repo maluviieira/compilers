@@ -51,6 +51,8 @@ public class TypeUtils {
 
             case "INT_ARRAY_TYPE" ->  JmmArrayType.of(JmmPrimitiveType.INT);
 
+
+
             // acho que falta class array type e object type
             default -> throw new RuntimeException("Unknown type kind '" + kind + "' of node '" + typeNode + "'");
         };

@@ -145,6 +145,18 @@ tasks.register('generateKindAndAttributesSources') {
         if (ant.properties.stderr) {
             println "Kind generation error: ${ant.properties.stderr}"
         }
+        
+        // Fix JmmAttributes to remove temporary methodParam attribute from METHOD_DECL
+        def attributesFile = file("generated-src/main/pt/up/fe/comp2026/jmm/ast/JmmAttributes.java")
+        if (attributesFile.exists()) {
+            def content = attributesFile.text
+            // Remove only the methodParam entry (not the full line after it)
+            content = content.replaceAll(
+                /\/\*\* JmmNode\(JmmKind\.METHOD_PARAM\) methodParam \*\/\s+METHOD_PARAM\("methodParam"\),\s*/,
+                ""
+            )
+            attributesFile.text = content
+        }
     }
 }
 

@@ -5,7 +5,7 @@ package pt.up.fe.comp2026.ast;
  */
 public enum AccessType {
 
-    PARAM,
+    METHOD_PARAM,
     LOCAL,
     FIELD,
     IMPORT;

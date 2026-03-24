@@ -16,7 +16,10 @@ import pt.up.fe.comp2026.ast.NodeUtils;
 import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes.*;
+
 import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
+
+import pt.up.fe.comp2026.jmm.ast.JmmKind;
 import pt.up.fe.specs.util.SpecsCheck;
 
 import java.util.*;
@@ -128,14 +131,30 @@ public class JmmSymbolTableBuilder {
         Set<String> seenNames = new HashSet<>();
 
         JmmType returnType;
-        if (method.hasAttribute("isVoid") && method.get("isVoid").equals("void")) {
+        JmmNode returnTypeNode = method.getChildren(METHOD_RETURN_TYPE).getFirst();
+        
+        // Check if returnTypeNode has children (is a type) or is just VOID
+        var typeChildren = returnTypeNode.getChildren(TYPE);
+        if (typeChildren.isEmpty()) {
+            // It's VOID
             returnType = JmmPrimitiveType.VOID;
         } else {
-            JmmNode returnTypeNode = method.getChildren(TYPE).getFirst();
-            returnType = TypeUtils.convertType(returnTypeNode);
+            // It's a type
+            returnType = TypeUtils.convertType(typeChildren.getFirst());
         }
 
-        var params = method.getChildren(PARAM).stream()
+        // Get parameters either directly from METHOD_DECL or from PARAMETER_LIST child
+        List<JmmNode> paramNodes;
+        var paramListChildren = method.getChildren(PARAMETER_LIST);
+        if (!paramListChildren.isEmpty()) {
+            // Parameters are in a PARAMETER_LIST child
+            paramNodes = paramListChildren.getFirst().getChildren(JmmKind.METHOD_PARAM);
+        } else {
+            // Parameters are direct children (fallback for older grammar)
+            paramNodes = method.getChildren(JmmKind.METHOD_PARAM);
+        }
+        
+        var params = paramNodes.stream()
                 .map(param -> {
                     String paramName = param.get("name");
                     if (!seenNames.add(paramName)) {
