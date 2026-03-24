@@ -3,6 +3,7 @@ package pt.up.fe.comp2026.ast;
 import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.Signature;
 import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
+import pt.up.fe.comp.jmm.analysis.table.reflection.Importer;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
 import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmArrayType;
@@ -25,22 +26,26 @@ import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
  */
 public class TypeUtils {
 
+    private final String currentClassFqn;
+    private final List<String> imports;
+    private final Importer importer;
 
-    private final JmmSymbolTable table;
-
-    public TypeUtils(SymbolTable table) {
-        this.table = (JmmSymbolTable) table;
+    public TypeUtils(String currentClassFqn, List<String> imports, Importer importer) {
+        this.currentClassFqn = currentClassFqn;
+        this.imports = imports;
+        this.importer = importer;
     }
 
     public static TypeUtils with(SymbolTable table) {
-        return new TypeUtils(table);
+        JmmSymbolTable jmmTable = (JmmSymbolTable) table;
+        return new TypeUtils(jmmTable.getFullyQualifiedName(), jmmTable.getImports(), jmmTable.getImporter());
     }
 
     public static JmmPrimitiveType intType() {
         return JmmPrimitiveType.INT;
     }
 
-    public static JmmType convertType(JmmNode typeNode) {
+    public JmmType convertType(JmmNode typeNode) {
         assert (TYPE.check(typeNode));
         String kind = typeNode.getKind().toString();
 
@@ -50,12 +55,57 @@ public class TypeUtils {
             case "VOID_TYPE" -> JmmPrimitiveType.VOID;
 
             case "INT_ARRAY_TYPE" ->  JmmArrayType.of(JmmPrimitiveType.INT);
+            
+            case "CLASS_TYPE" -> {
+                String className = typeNode.get("name");
+                String fullyQualifiedName = resolveClassNameInternal(className);
+                yield JmmClassType.ofInstance(fullyQualifiedName, isImported(className));
+            }
+            
+            case "CLASS_ARRAY_TYPE" -> {
+                String className = typeNode.get("name");
+                String fullyQualifiedName = resolveClassNameInternal(className);
+                yield JmmArrayType.of(JmmClassType.ofInstance(fullyQualifiedName, isImported(className)));
+            }
 
-
-
-            // acho que falta class array type e object type
             default -> throw new RuntimeException("Unknown type kind '" + kind + "' of node '" + typeNode + "'");
         };
+    }
+
+    private String resolveClassNameInternal(String simpleName) {
+        // Check if it's the current class
+        String currentClassName = currentClassFqn.substring(currentClassFqn.lastIndexOf('.') + 1);
+        if (currentClassName.equals(simpleName)) {
+            return currentClassFqn;
+        }
+        
+        // Check if it's imported
+        var importedFqn = getImportedFullyQualifiedName(simpleName);
+        if (importedFqn.isPresent()) {
+            return importedFqn.get();
+        }
+        
+        // Check if it's an implicit import (like java.lang.*)
+        var implicitImport = importer.tryImplicitImport(simpleName);
+        if (implicitImport.isPresent()) {
+            return implicitImport.get().getFullyQualifiedName();
+        }
+        
+        // If not found, return with just the simple name (will be resolved later or error)
+        return simpleName;
+    }
+
+    public String resolveClassName(String simpleName) {
+        return resolveClassNameInternal(simpleName);
+    }
+
+    private Optional<String> getImportedFullyQualifiedName(String simpleName) {
+        var dotName = "." + simpleName;
+        return imports.stream().filter(i -> i.equals(simpleName) || i.endsWith(dotName)).findFirst();
+    }
+
+    private boolean isImported(String simpleName) {
+        return getImportedFullyQualifiedName(simpleName).isPresent();
     }
 
 

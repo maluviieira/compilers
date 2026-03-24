@@ -15,7 +15,7 @@ public abstract class AnalysisVisitorWithTable extends AnalysisVisitor {
 
     public AnalysisVisitorWithTable(SymbolTable table) {
         this.table = (JmmSymbolTable) table;
-        this.types = new TypeUtils(table);
+        this.types = TypeUtils.with(table);
     }
 
     public SymbolTable getTable() {

@@ -58,8 +58,8 @@ type
     : INT '[' ']' #IntArrayType
     | INT #IntType
     | BOOLEAN #BooleanType
-    | ID '[' ']' #ClassArrayType
-    | ID #ClassType
+    | name=ID '[' ']' #ClassArrayType
+    | name=ID #ClassType
     | VOID #VoidType
     ;
 
