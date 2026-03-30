@@ -41,9 +41,13 @@ importDecl:
 classDecl
     : CLASS name=ID (EXTENDS parentName=ID)?
         '{'
-        varDecl*
-        methodDecl*
+        classBody*
         '}'
+    ;
+
+classBody
+    : methodDecl
+    | varDecl
     ;
 
 varDecl
