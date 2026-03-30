@@ -102,8 +102,12 @@ public class JmmSymbolTableBuilder {
         }
 
         // FIELDS - process after imports so we can resolve type names
-        // 1. get all var_decl children of the class declaration
-        var fieldNodes = classDecl.getChildren(VAR_DECL);
+        // 1. get all var_decl children of the class declaration (can be direct children or inside classBody nodes)
+        var fieldNodes = new ArrayList<>(classDecl.getChildren(VAR_DECL));
+        // also get VAR_DECL nodes from classBody children
+        for (var classBodyNode : classDecl.getChildren(JmmKind.CLASS_BODY)) {
+            fieldNodes.addAll(classBodyNode.getChildren(VAR_DECL));
+        }
 
         // 2. map those nodes to symbol objects
         TypeUtils typeUtils = new TypeUtils(fullyQualifiedName, this.imports, this.importer);
@@ -145,8 +149,14 @@ public class JmmSymbolTableBuilder {
     }
 
     private List<MethodSymbol> buildMethods(JmmNode classDecl, TypeUtils typeUtils) {
-
-        return classDecl.getChildren(METHOD_DECL).stream()
+        var methodNodes = new ArrayList<>(classDecl.getChildren(METHOD_DECL));
+        
+        // also get METHOD_DECL nodes from classBody children
+        for (var classBodyNode : classDecl.getChildren(JmmKind.CLASS_BODY)) {
+            methodNodes.addAll(classBodyNode.getChildren(METHOD_DECL));
+        }
+        
+        return methodNodes.stream()
                 .map(m -> buildMethod(m, typeUtils))
                 .toList();
 
@@ -206,7 +216,13 @@ public class JmmSymbolTableBuilder {
         // Determine visibility
         var visibility = Visibility.PACKAGE_PROTECTED;
         if (method.hasAttribute("visibility") && method.get("visibility") != null) {
-            visibility = Visibility.PUBLIC;
+            var visibilityKeyword = method.get("visibility");
+            visibility = switch (visibilityKeyword) {
+                case "public" -> Visibility.PUBLIC;
+                case "private" -> Visibility.PRIVATE;
+                case "protected" -> Visibility.PROTECTED;
+                default -> Visibility.PACKAGE_PROTECTED;
+            };
         }
         
         var isStatic = method.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false);

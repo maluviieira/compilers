@@ -11,6 +11,8 @@ RETURN : 'return' ;
 PACKAGE: 'package';
 IMPORT: 'import';
 PUBLIC: 'public';
+PRIVATE: 'private';
+PROTECTED: 'protected';
 EXTENDS: 'extends';
 BOOLEAN: 'boolean';
 TRUE: 'true';
@@ -41,9 +43,13 @@ importDecl:
 classDecl
     : CLASS name=ID (EXTENDS parentName=ID)?
         '{'
-        varDecl*
-        methodDecl*
+        classBody*
         '}'
+    ;
+
+classBody
+    : methodDecl
+    | varDecl
     ;
 
 varDecl
@@ -64,7 +70,7 @@ type
     ;
 
 methodDecl locals[boolean isStatic=false]
-    : visibility=PUBLIC? (STATIC {$isStatic=true;})?
+    : visibility=(PUBLIC | PRIVATE | PROTECTED)? (STATIC {$isStatic=true;})?
         returnType=methodReturnType methodName=ID
         '(' parameterList? ')'
         '{' varDecl* stmt* '}'
