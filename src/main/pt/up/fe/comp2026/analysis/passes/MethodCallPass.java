@@ -24,22 +24,32 @@ import java.util.Optional;
 public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
 
     private TypeUtils typeUtils;
+    private JmmNode currentMethod;
 
     @Override
     public List<Report> analyze(JmmNode root, SymbolTable table) {
         this.typeUtils = new TypeUtils(table);
+        this.currentMethod = null;
         visit(root, table);
         return getReports();
     }
 
     @Override
     protected void buildVisitor() {
+        addVisit(JmmKind.METHOD_DECL, this::visitMethodDecl);
         addVisit(JmmKind.METHOD_CALL, this::visitMethodCall);
         addVisit(JmmKind.IMPLICIT_METHOD_CALL, this::visitMethodCall);
         addVisit(JmmKind.BINARY_EXPR, this::visitBinaryExpr);
         addVisit(JmmKind.NEW_OBJECT, this::visitNewObject);
         addVisit(JmmKind.IMPORT_DECL, this::visitImport);
         setDefaultVisit(this::visitDefault);
+    }
+
+    private Void visitMethodDecl(JmmNode node, SymbolTable table) {
+        currentMethod = node;
+        visitDefault(node, table);
+        currentMethod = null;
+        return null;
     }
 
     private Void visitBinaryExpr(JmmNode node, SymbolTable table) {
@@ -91,21 +101,37 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         
         var argTypes = new ArrayList<JmmType>();
         var children = node.getChildren();
-        for (int i = 1; i < children.size(); i++) {
+        
+        int startIndex = JmmKind.METHOD_CALL.check(node) ? 1 : 0;
+        
+        for (int i = startIndex; i < children.size(); i++) {
             var child = children.get(i);
             if (isExpression(child)) {
-                argTypes.add(typeUtils.getExprType(child));
+                var exprType = typeUtils.getExprType(child, currentMethod);
+                argTypes.add(exprType);
             }
         }
 
         Optional<MethodSymbol> methodOpt = Optional.empty();
         
-        if (children.size() > 0 && isExpression(children.get(0))) {
-            var receiverType = typeUtils.getExprType(children.get(0));
-            if (receiverType instanceof JmmClassType classType) {
-                var classNameStr = classType.toString();
-                var className = extractClassName(classNameStr);
-                methodOpt = findMethodInClass(table, className, methodName, argTypes);
+        if (JmmKind.METHOD_CALL.check(node) && children.size() > 0) {
+            var receiver = children.get(0);
+            if (isExpression(receiver)) {
+                try {
+                    var receiverType = typeUtils.getExprType(receiver, currentMethod);
+                    if (receiverType instanceof JmmClassType classType) {
+                        var classNameStr = receiverType.toString();
+                        var className = extractClassName(classNameStr);
+                        methodOpt = findMethodInClass(table, className, methodName, argTypes);
+                    }
+                } catch (Exception e) {
+                    if (receiver.hasAttribute("name")) {
+                        var receiverName = receiver.get("name");
+                        if (receiverName != null) {
+                            methodOpt = findMethodInClass(table, receiverName, methodName, argTypes);
+                        }
+                    }
+                }
             }
         }
         

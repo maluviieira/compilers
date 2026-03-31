@@ -76,6 +76,7 @@ dependencies {
     implementation "junit:junit:4.11"
     implementation group: 'com.google.code.gson', name: 'gson', version: '2.10'
     antlr "org.antlr:antlr4:4.5.3"
+    implementation "org.antlr:antlr4-runtime:4.5.3"
     // https://mvnrepository.com/artifact/org.fusesource.jansi/jansi
     implementation 'org.fusesource.jansi:jansi:2.4.0'
 }
@@ -143,6 +144,18 @@ tasks.register('generateKindAndAttributesSources') {
         }
         if (ant.properties.stderr) {
             println "Kind generation error: ${ant.properties.stderr}"
+        }
+        
+        // Fix JmmAttributes to remove temporary methodParam attribute from METHOD_DECL
+        def attributesFile = file("generated-src/main/pt/up/fe/comp2026/jmm/ast/JmmAttributes.java")
+        if (attributesFile.exists()) {
+            def content = attributesFile.text
+            // Remove only the methodParam entry (not the full line after it)
+            content = content.replaceAll(
+                /\/\*\* JmmNode\(JmmKind\.METHOD_PARAM\) methodParam \*\/\s+METHOD_PARAM\("methodParam"\),\s*/,
+                ""
+            )
+            attributesFile.text = content
         }
     }
 }

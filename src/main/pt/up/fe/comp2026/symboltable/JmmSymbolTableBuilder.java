@@ -2,7 +2,6 @@ package pt.up.fe.comp2026.symboltable;
 
 import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.Symbol;
-import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.Visibility;
 import pt.up.fe.comp.jmm.analysis.table.reflection.Importer;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
@@ -16,26 +15,36 @@ import pt.up.fe.comp.jmm.utils.Attributes;
 import pt.up.fe.comp2026.ast.NodeUtils;
 import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
+import pt.up.fe.comp2026.jmm.ast.JmmAttributes.*;
+
+import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
+
+import pt.up.fe.comp2026.jmm.ast.JmmKind;
 import pt.up.fe.specs.util.SpecsCheck;
 
 import java.util.*;
 
-import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
+
 
 public class JmmSymbolTableBuilder {
 
     private final JmmNode root;
     private final Importer importer;
     public String className;
-    public String superName;
     private final List<Report> reports;
     private final List<String> imports;
+    private final List<Symbol> fields;
     private final Map<String, String> declaredClasses;
 
+    /**
+     * Only build() can create new instances, this ensures that each instance is used only once,
+     * and we do not have to worry about "cleaning state".
+     */
     private JmmSymbolTableBuilder(JmmNode root) {
         this.root = root;
         reports = new ArrayList<>();
         imports = new ArrayList<>();
+        fields = new ArrayList<>();
         declaredClasses = new HashMap<>();
         this.importer = Importer.fromThisClassPath();
     }
@@ -55,113 +64,170 @@ public class JmmSymbolTableBuilder {
 
     private SymbolTableBuilderResult buildInternal() {
 
-        var packageDecl = root.getChildren(PACKAGE_DECL).isEmpty() 
-            ? null 
-            : root.getChildren(PACKAGE_DECL).getFirst();
-        var packagePath = packageDecl != null 
-            ? String.join(".", packageDecl.getObjectAsList("path", String.class)) 
-            : "";
-
-        for (var importNode : root.getChildren(IMPORT_DECL)) {
-            var importPath = getImportPath(importNode);
-            addImport(importPath);
-        }
+        var packageDecl = root.getChildren(PACKAGE_DECL).getFirst();
+        var packagePathList = packageDecl.getObjectAsList("path", String.class);
+        var packagePath = String.join(".", packagePathList);
 
         var classDecl = root.getObject("classNode", JmmNode.class);
         SpecsCheck.checkArgument(CLASS_DECL.check(classDecl), () -> "Expected a class declaration: " + classDecl);
 
         this.className = classDecl.get("name");
-        var fullyQualifiedName = packagePath.isEmpty() ? className : packagePath + "." + className;
+        var fullyQualifiedName = packagePath + "." + className;
 
+        // Check if className is available
         if (declaredClasses.containsKey(className)) {
             reports.add(newError(root, "'" + className + "' is already defined in this compilation unit"));
         }
         declaredClasses.put(className, fullyQualifiedName);
 
-        this.superName = classDecl.getOptional("superClass").orElse(null);
+        // IMPORTS - process first so we can resolve types
+        var importNodes = root.getChildren(IMPORT_DECL);
+        for (var node : importNodes) {
+            List<String> importPathList = node.getObjectAsList("importPath", String.class);
+            String fullImport = String.join(".", importPathList);
 
-        var fields = buildFields(classDecl);
-        var methods = buildMethods(classDecl);
+            // only add if not already present (de-duplicate)
+            if (!this.imports.contains(fullImport)) {
+                this.imports.add(fullImport);
+            }
+        }
 
-        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, superName, fields, methods, importer);
+        for (String fullImport : imports){
+            boolean exists = importer.inClassPath(fullImport);
+            boolean isImplicit = importer.isImplicitImport(fullImport);
+            if (!exists && !isImplicit) {
+                reports.add(newError(root, "Import '" + fullImport + "' not found in classpath"));
+            }
+
+        }
+
+        // FIELDS - process after imports so we can resolve type names
+        // 1. get all var_decl children of the class declaration (can be direct children or inside classBody nodes)
+        var fieldNodes = new ArrayList<>(classDecl.getChildren(VAR_DECL));
+        // also get VAR_DECL nodes from classBody children
+        for (var classBodyNode : classDecl.getChildren(JmmKind.CLASS_BODY)) {
+            fieldNodes.addAll(classBodyNode.getChildren(VAR_DECL));
+        }
+
+        // 2. map those nodes to symbol objects
+        TypeUtils typeUtils = new TypeUtils(this.imports);
+        for (var node : fieldNodes) {
+            String name = node.get("name");
+            JmmNode typeNode = node.getChild(0);
+            JmmType type = typeUtils.convertType(typeNode);
+
+            this.fields.add(new Symbol(type, name));
+        }
+
+        var methods = buildMethods(classDecl, typeUtils);
+
+        // resolve super class name if present
+        String superFqn = null;
+        if (classDecl.hasAttribute("superClass")) {
+            String parentName = classDecl.get("superClass");
+
+            if (parentName.equals(className)) {
+                reports.add(newError(classDecl, "Class '" + className + "' cannot extend itself"));
+            }
+            
+            // resolve the parent class name using the same logic as class types
+            superFqn = typeUtils.resolveClassName(parentName);
+            
+            // check if the super class can be resolved
+            if (superFqn.equals(parentName) && !parentName.equals(className)) {
+                // the class name was not resolved to a fully qualified name
+                // check if it's an implicit import
+                if (!importer.isImplicitImport(parentName) && !importer.inClassPath(parentName)) {
+                    reports.add(newError(classDecl, "Super class '" + parentName + "' not found"));
+                }
+            }
+        }
+
+        var symbolTable = new JmmSymbolTable(this.imports, fullyQualifiedName, superFqn, this.fields, methods, importer);
 
         return new SymbolTableBuilderResult(symbolTable, reports);
     }
 
-    private String getImportPath(JmmNode importNode) {
-        var pathOpt = importNode.getOptional("importPath");
-        if (pathOpt.isPresent()) {
-            var path = importNode.getObjectAsList("importPath", String.class);
-            return String.join(".", path);
+    private List<MethodSymbol> buildMethods(JmmNode classDecl, TypeUtils typeUtils) {
+        var methodNodes = new ArrayList<>(classDecl.getChildren(METHOD_DECL));
+        
+        // also get METHOD_DECL nodes from classBody children
+        for (var classBodyNode : classDecl.getChildren(JmmKind.CLASS_BODY)) {
+            methodNodes.addAll(classBodyNode.getChildren(METHOD_DECL));
         }
-        return "";
-    }
-
-    private List<Symbol> buildFields(JmmNode classDecl) {
-        return classDecl.getChildren(VAR_DECL).stream()
-                .map(this::buildField)
+        
+        return methodNodes.stream()
+                .map(m -> buildMethod(m, typeUtils))
                 .toList();
+
     }
 
-    private Symbol buildField(JmmNode varDecl) {
-        var typeNode = varDecl.getObject("typeNode", JmmNode.class);
-        var type = TypeUtils.convertType(typeNode);
-        var name = varDecl.get("name");
-        return new Symbol(type, name);
-    }
-
-    private List<MethodSymbol> buildMethods(JmmNode classDecl) {
-        return classDecl.getChildren(METHOD_DECL).stream()
-                .map(this::buildMethod)
-                .toList();
-    }
-
-    private MethodSymbol buildMethod(JmmNode method) {
+    private MethodSymbol buildMethod(JmmNode method, TypeUtils typeUtils) {
         var methodName = method.get("methodName");
+        Set<String> seenNames = new HashSet<>();
 
         JmmType returnType;
-        var returnTypeNodeOpt = method.getOptional("returnType");
-        if (returnTypeNodeOpt.isPresent()) {
-            var returnTypeNode = method.getObject("returnType", JmmNode.class);
-            returnType = TypeUtils.convertType(returnTypeNode);
-        } else {
+        JmmNode returnTypeNode = method.getChildren(METHOD_RETURN_TYPE).getFirst();
+        
+        // check if returnTypeNode has children (is a type) or is just void
+        var typeChildren = returnTypeNode.getChildren(TYPE);
+        if (typeChildren.isEmpty()) {
             returnType = JmmPrimitiveType.VOID;
+        } else {
+            returnType = typeUtils.convertType(typeChildren.getFirst());
         }
 
-        var params = buildParams(method);
-        var locals = buildLocals(method);
+        // Get parameters either directly from METHOD_DECL or from paramList child
+        List<JmmNode> paramNodes;
+        var paramListChildren = method.getChildren(PARAM_LIST);
+        if (!paramListChildren.isEmpty()) {
+            // Parameters are in a PARAM_LIST child
+            paramNodes = paramListChildren.getFirst().getChildren(PARAM);
+        } else {
+            // Parameters are direct children (fallback for older grammar)
+            paramNodes = method.getChildren(PARAM);
+        }
+        
+        var params = paramNodes.stream()
+                .map(param -> {
+                    String paramName = param.get("name");
+                    if (!seenNames.add(paramName)) {
+                        reports.add(newError(param, "Duplicate parameter name: " + paramName));
+                    }
+                    JmmNode paramTypeNode = param.getObject("typeNode", JmmNode.class);
+                    JmmType paramType = typeUtils.convertType(paramTypeNode);
+                    return new Symbol(paramType, paramName);
+                })
+                .toList();
 
-        var visibility = Visibility.PUBLIC;
-        var isStatic = false;
 
+        var locals = method.getChildren(VAR_DECL).stream()
+                .map(varDecl -> {
+                    String varName = varDecl.get("name");
+                    if(!seenNames.add(varName)) {
+                        reports.add(newError(varDecl, "Duplicate local variable name: " + varName));
+                    }
+                    JmmNode varTypeNode = varDecl.getObject("typeNode", JmmNode.class);
+                    JmmType varType = typeUtils.convertType(varTypeNode);
+                    return new Symbol(varType, varName);
+                })
+                .toList();
+
+        // Determine visibility
+        var visibility = Visibility.PACKAGE_PROTECTED;
+        if (method.hasAttribute("visibility") && method.get("visibility") != null) {
+            var visibilityKeyword = method.get("visibility");
+            visibility = switch (visibilityKeyword) {
+                case "public" -> Visibility.PUBLIC;
+                case "private" -> Visibility.PRIVATE;
+                case "protected" -> Visibility.PROTECTED;
+                default -> Visibility.PACKAGE_PROTECTED;
+            };
+        }
+        
+        var isStatic = method.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false);
         return new MethodSymbol(methodName, returnType, params, locals, isStatic, visibility);
     }
 
-    private List<Symbol> buildParams(JmmNode method) {
-        var params = new ArrayList<Symbol>();
-        for (var child : method.getChildren()) {
-            if (child.getKind().toString().equals("PARAM_LIST")) {
-                for (var param : child.getChildren()) {
-                    if (PARAM.check(param)) {
-                        var typeNode = param.getObject("typeNode", JmmNode.class);
-                        var type = TypeUtils.convertType(typeNode);
-                        var name = param.get("name");
-                        params.add(new Symbol(type, name));
-                    }
-                }
-            }
-        }
-        return params;
-    }
-
-    private List<Symbol> buildLocals(JmmNode method) {
-        return method.getChildren(VAR_DECL).stream()
-                .map(this::buildField)
-                .toList();
-    }
-
-    private void addImport(String importDecl) {
-        imports.add(importDecl);
-    }
 
 }

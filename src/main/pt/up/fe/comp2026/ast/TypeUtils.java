@@ -23,9 +23,16 @@ public class TypeUtils {
 
 
     private final JmmSymbolTable table;
+    private final List<String> imports;
 
     public TypeUtils(SymbolTable table) {
         this.table = (JmmSymbolTable) table;
+        this.imports = table.getImports();
+    }
+
+    public TypeUtils(List<String> imports) {
+        this.table = null;
+        this.imports = imports;
     }
 
     public static TypeUtils with(SymbolTable table) {
@@ -51,7 +58,7 @@ public class TypeUtils {
             return new JmmArrayType(JmmPrimitiveType.INT, dims);
         }
 
-        if (BOOL_TYPE.check(typeNode)) {
+        if (BOOLEAN_TYPE.check(typeNode)) {
             return JmmPrimitiveType.BOOLEAN;
         }
 
@@ -68,26 +75,41 @@ public class TypeUtils {
             return new JmmClassType(typeName, false, false);
         }
 
+        if (CLASS_ARRAY_TYPE.check(typeNode)) {
+            var typeName = typeNode.get("name");
+            return new JmmArrayType(new JmmClassType(typeName, false, false), 1);
+        }
+
         return JmmPrimitiveType.INT;
     }
 
     public JmmType getExprType(JmmNode expr) {
+        return getExprType(expr, null);
+    }
+
+    public JmmType getExprType(JmmNode expr, JmmNode currentMethod) {
         return switch (expr.getKind()) {
             case INTEGER_LITERAL -> intType();
             case BOOL_LITERAL -> boolType();
             case BINARY_EXPR -> getBinExprType(expr);
-            case VAR_REF_EXPR -> getVarExprType(expr);
+            case VAR_REF_EXPR -> {
+                var type = getVarExprType(expr, currentMethod);
+                if (type == null) {
+                    throw new RuntimeException("Variable '" + expr.get("name") + "' not found in symbol table");
+                }
+                yield type;
+            }
             case THIS_EXPR -> new JmmClassType(table.getClassName(), false, false);
             case NEW_OBJECT -> getNewObjectType(expr);
             case NEW_ARRAY -> getNewArrayType(expr);
-            case METHOD_CALL -> getMethodCallType(expr);
+            case METHOD_CALL, IMPLICIT_METHOD_CALL -> getMethodCallType(expr);
             case LENGTH_EXPR -> intType();
             case STRING_LITERAL -> new JmmClassType("String", false, false);
             case NOT_EXPR -> boolType();
             case PARENTHESIS -> {
                 var children = expr.getChildren();
                 if (!children.isEmpty()) {
-                    yield getExprType(children.get(0));
+                    yield getExprType(children.get(0), currentMethod);
                 }
                 yield intType();
             }
@@ -107,8 +129,31 @@ public class TypeUtils {
         };
     }
 
-    private JmmType getVarExprType(JmmNode varRefExpr) {
+    private JmmType getVarExprType(JmmNode varRefExpr, JmmNode currentMethod) {
         var varName = varRefExpr.get("name");
+        
+        if (currentMethod != null) {
+            var methodName = currentMethod.get("methodName");
+            var methodSymbol = table.getMethods(methodName).stream()
+                .filter(m -> m.parameters().stream().anyMatch(p -> p.name().equals(varName)) ||
+                             m.getLocalVariable(varName).isPresent())
+                .findFirst()
+                .orElse(null);
+            
+            if (methodSymbol != null) {
+                var param = methodSymbol.parameters().stream()
+                    .filter(p -> p.name().equals(varName))
+                    .findFirst();
+                if (param.isPresent()) {
+                    return param.get().type();
+                }
+                
+                var local = methodSymbol.getLocalVariable(varName);
+                if (local.isPresent()) {
+                    return local.get().type();
+                }
+            }
+        }
         
         for (var method : table.getMethods()) {
             var param = method.parameters().stream()
@@ -129,7 +174,7 @@ public class TypeUtils {
             return field.get().type();
         }
         
-        throw new RuntimeException("Variable '" + varName + "' not found in symbol table");
+        return null;
     }
 
     private JmmType getNewObjectType(JmmNode newObject) {
@@ -248,6 +293,28 @@ public class TypeUtils {
         }
         
         return new Signature(methodName, params);
+    }
+
+    public String resolveClassName(String className) {
+        return resolveClassName(className, false);
+    }
+
+    public String resolveClassName(String className, boolean isImported) {
+        if (imports != null) {
+            for (var imp : imports) {
+                if (imp.endsWith("." + className)) {
+                    return imp;
+                }
+            }
+        }
+        if (table != null) {
+            for (var imp : table.getImports()) {
+                if (imp.endsWith("." + className)) {
+                    return imp;
+                }
+            }
+        }
+        return className;
     }
 
 }

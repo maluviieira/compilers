@@ -30,7 +30,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
 
     public OllirExprGeneratorVisitor(SymbolTable table, OptUtils ollirTypes) {
         this.table = table;
-        this.types = new TypeUtils(table);
+        this.types = TypeUtils.with(table);
         this.ollirTypes = ollirTypes; // We need to pass ollirTypes, to ensure labels are unique
     }
 

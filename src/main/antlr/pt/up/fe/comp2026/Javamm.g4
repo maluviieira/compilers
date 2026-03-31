@@ -22,10 +22,12 @@ IF: 'if' ;
 ELSE: 'else' ;
 WHILE: 'while' ;
 LENGTH: 'length' ;
+PRIVATE: 'private';
+PROTECTED: 'protected';
 
 INTEGER : '0' | [1-9][0-9]* ;
-ID : [a-zA-Z_][a-zA-Z0-9_]* ;
 STRING : '"' (~('"' | '\\') | '\\' .)* '"' ;
+ID : [a-zA-Z_$][a-zA-Z0-9_$]* ;
 
 WS : [ \t\n\r\f]+ -> skip ;
 
@@ -37,7 +39,7 @@ program
     ;
 
 importDecl:
-    IMPORT importPath+=ID ('.' importPath+=ID)* ';' 
+    IMPORT importPath+=ID ('.' importPath+=ID)* ';'
 ;
 
 packageDecl
@@ -49,7 +51,13 @@ classDecl
         '{'
         varDecl*
         methodDecl*
+        classBody*
         '}'
+    ;
+
+classBody
+    : methodDecl
+    | varDecl
     ;
 
 varDecl
@@ -61,20 +69,24 @@ param
 ;
 
 type
-    : INT LBRACKET brackets+=LBRACKET+  #IntArrayType
-    | BOOLEAN                           #BoolType
-    | INT                               #IntType
-    | VOID                              #VoidType
-    | name=ID                           #ClassType
+    : INT '[' ']' #IntArrayType
+    | INT #IntType
+    | BOOLEAN #BooleanType
+    | name=ID '[' ']' #ClassArrayType
+    | name=ID #ClassType
+    | VOID #VoidType
     ;
 
-LBRACKET : '[' ']' ;
-
-methodDecl
-    : PUBLIC? (STATIC)?
-        returnType=type methodName=ID
-        '(' paramList ')'
+methodDecl locals[boolean isStatic=false]
+    : visibility=(PUBLIC | PRIVATE | PROTECTED)? (STATIC {$isStatic=true;})?
+        returnType=methodReturnType methodName=ID
+        '(' paramList? ')'
         '{' varDecl* stmt* '}'
+    ;
+
+methodReturnType
+    : type
+    | VOID
     ;
 
 paramList
@@ -112,3 +124,6 @@ expr
     | FALSE                                                 #BoolLiteral
     | '(' expr ')'                                          #Parenthesis
     ;
+
+
+
