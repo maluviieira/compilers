@@ -2,6 +2,7 @@ package pt.up.fe.comp2026.symboltable;
 
 import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.Symbol;
+import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.Visibility;
 import pt.up.fe.comp.jmm.analysis.table.reflection.Importer;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
@@ -26,14 +27,11 @@ public class JmmSymbolTableBuilder {
     private final JmmNode root;
     private final Importer importer;
     public String className;
+    public String superName;
     private final List<Report> reports;
     private final List<String> imports;
     private final Map<String, String> declaredClasses;
 
-    /**
-     * Only build() can create new instances, this ensures that each instance is used only once,
-     * and we do not have to worry about "cleaning state".
-     */
     private JmmSymbolTableBuilder(JmmNode root) {
         this.root = root;
         reports = new ArrayList<>();
@@ -57,57 +55,113 @@ public class JmmSymbolTableBuilder {
 
     private SymbolTableBuilderResult buildInternal() {
 
+        var packageDecl = root.getChildren(PACKAGE_DECL).isEmpty() 
+            ? null 
+            : root.getChildren(PACKAGE_DECL).getFirst();
+        var packagePath = packageDecl != null 
+            ? String.join(".", packageDecl.getObjectAsList("path", String.class)) 
+            : "";
 
-        var packageDecl = root.getChildren(PACKAGE_DECL).getFirst();
-        var packagePathList = packageDecl.getObjectAsList("path", String.class);
-        var packagePath = String.join(".", packagePathList);
+        for (var importNode : root.getChildren(IMPORT_DECL)) {
+            var importPath = getImportPath(importNode);
+            addImport(importPath);
+        }
 
         var classDecl = root.getObject("classNode", JmmNode.class);
         SpecsCheck.checkArgument(CLASS_DECL.check(classDecl), () -> "Expected a class declaration: " + classDecl);
 
         this.className = classDecl.get("name");
-        var fullyQualifiedName = packagePath + "." + className;
+        var fullyQualifiedName = packagePath.isEmpty() ? className : packagePath + "." + className;
 
-        // Check if className is available
         if (declaredClasses.containsKey(className)) {
             reports.add(newError(root, "'" + className + "' is already defined in this compilation unit"));
         }
         declaredClasses.put(className, fullyQualifiedName);
 
+        this.superName = classDecl.getOptional("superClass").orElse(null);
 
+        var fields = buildFields(classDecl);
         var methods = buildMethods(classDecl);
 
-        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, null, Collections.emptyList(), methods, importer);
+        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, superName, fields, methods, importer);
 
         return new SymbolTableBuilderResult(symbolTable, reports);
     }
 
-    private List<MethodSymbol> buildMethods(JmmNode classDecl) {
+    private String getImportPath(JmmNode importNode) {
+        var pathOpt = importNode.getOptional("importPath");
+        if (pathOpt.isPresent()) {
+            var path = importNode.getObjectAsList("importPath", String.class);
+            return String.join(".", path);
+        }
+        return "";
+    }
 
+    private List<Symbol> buildFields(JmmNode classDecl) {
+        return classDecl.getChildren(VAR_DECL).stream()
+                .map(this::buildField)
+                .toList();
+    }
+
+    private Symbol buildField(JmmNode varDecl) {
+        var typeNode = varDecl.getObject("typeNode", JmmNode.class);
+        var type = TypeUtils.convertType(typeNode);
+        var name = varDecl.get("name");
+        return new Symbol(type, name);
+    }
+
+    private List<MethodSymbol> buildMethods(JmmNode classDecl) {
         return classDecl.getChildren(METHOD_DECL).stream()
                 .map(this::buildMethod)
                 .toList();
-
     }
 
     private MethodSymbol buildMethod(JmmNode method) {
-        var methodName = method.get("name");
+        var methodName = method.get("methodName");
 
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming return type of method is always int, and always has a single int parameter, needs to be expanded");
-        var returnType = TypeUtils.intType();
+        JmmType returnType;
+        var returnTypeNodeOpt = method.getOptional("returnType");
+        if (returnTypeNodeOpt.isPresent()) {
+            var returnTypeNode = method.getObject("returnType", JmmNode.class);
+            returnType = TypeUtils.convertType(returnTypeNode);
+        } else {
+            returnType = JmmPrimitiveType.VOID;
+        }
 
+        var params = buildParams(method);
+        var locals = buildLocals(method);
 
-        var params = List.of(new Symbol(TypeUtils.intType(), method.getChildren(PARAM).getFirst().get(JmmAttributes.PARAM.NAME)));
+        var visibility = Visibility.PUBLIC;
+        var isStatic = false;
 
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming all VarDecls are ints, needs to be expanded");
-        var locals = method.getChildren(VAR_DECL).stream()
-                .map(varDecl -> new Symbol(TypeUtils.intType(), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
-                .toList();
-
-        var visibility =  Visibility.PUBLIC;
-        var isStatic = method.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false);
         return new MethodSymbol(methodName, returnType, params, locals, isStatic, visibility);
     }
 
+    private List<Symbol> buildParams(JmmNode method) {
+        var params = new ArrayList<Symbol>();
+        for (var child : method.getChildren()) {
+            if (child.getKind().toString().equals("PARAM_LIST")) {
+                for (var param : child.getChildren()) {
+                    if (PARAM.check(param)) {
+                        var typeNode = param.getObject("typeNode", JmmNode.class);
+                        var type = TypeUtils.convertType(typeNode);
+                        var name = param.get("name");
+                        params.add(new Symbol(type, name));
+                    }
+                }
+            }
+        }
+        return params;
+    }
+
+    private List<Symbol> buildLocals(JmmNode method) {
+        return method.getChildren(VAR_DECL).stream()
+                .map(this::buildField)
+                .toList();
+    }
+
+    private void addImport(String importDecl) {
+        imports.add(importDecl);
+    }
 
 }

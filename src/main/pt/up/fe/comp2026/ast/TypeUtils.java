@@ -11,7 +11,6 @@ import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp2026.jmm.ast.JmmKind;
 import pt.up.fe.comp2026.symboltable.JmmSymbolTable;
 import pt.up.fe.specs.util.SpecsCheck;
-import pt.up.fe.specs.util.exceptions.NotImplementedException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,9 +19,6 @@ import java.util.Optional;
 import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
 
 
-/**
- * Utility methods regarding types.
- */
 public class TypeUtils {
 
 
@@ -40,62 +36,218 @@ public class TypeUtils {
         return JmmPrimitiveType.INT;
     }
 
-    public JmmType convertType(JmmNode typeNode) {
-        assert (TYPE.check(typeNode));
-
-        System.out.println("[TODO] TypeUtils.convertType(): Implement for classes and arrays");
-        var name = typeNode.get("name");
-        return JmmPrimitiveType.fromString(name).orElseThrow();
+    public static JmmPrimitiveType boolType() {
+        return JmmPrimitiveType.BOOLEAN;
     }
 
+    public static JmmType convertType(JmmNode typeNode) {
+        if (typeNode == null) {
+            return intType();
+        }
 
-    /**
-     * Gets the {@link JmmType} of an arbitrary expression.
-     *
-     * @param expr
-     * @return
-     */
+        if (INT_ARRAY_TYPE.check(typeNode)) {
+            var brackets = typeNode.getObjectAsList("brackets", String.class);
+            int dims = brackets.isEmpty() ? 1 : brackets.size();
+            return new JmmArrayType(JmmPrimitiveType.INT, dims);
+        }
+
+        if (BOOL_TYPE.check(typeNode)) {
+            return JmmPrimitiveType.BOOLEAN;
+        }
+
+        if (INT_TYPE.check(typeNode)) {
+            return JmmPrimitiveType.INT;
+        }
+
+        if (VOID_TYPE.check(typeNode)) {
+            return JmmPrimitiveType.VOID;
+        }
+
+        if (CLASS_TYPE.check(typeNode)) {
+            var typeName = typeNode.get("name");
+            return new JmmClassType(typeName, false, false);
+        }
+
+        return JmmPrimitiveType.INT;
+    }
+
     public JmmType getExprType(JmmNode expr) {
         return switch (expr.getKind()) {
             case INTEGER_LITERAL -> intType();
+            case BOOL_LITERAL -> boolType();
             case BINARY_EXPR -> getBinExprType(expr);
             case VAR_REF_EXPR -> getVarExprType(expr);
-            default ->
-                    throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
+            case THIS_EXPR -> new JmmClassType(table.getClassName(), false, false);
+            case NEW_OBJECT -> getNewObjectType(expr);
+            case NEW_ARRAY -> getNewArrayType(expr);
+            case METHOD_CALL -> getMethodCallType(expr);
+            case LENGTH_EXPR -> intType();
+            case STRING_LITERAL -> new JmmClassType("String", false, false);
+            case NOT_EXPR -> boolType();
+            case PARENTHESIS -> {
+                var children = expr.getChildren();
+                if (!children.isEmpty()) {
+                    yield getExprType(children.get(0));
+                }
+                yield intType();
+            }
+            default -> throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
         };
     }
 
-
-    public Signature getMethodDeclSignature(JmmNode methodDecl) {
-        // Ensure given node is a MethodDecl
-        METHOD_DECL.check(methodDecl);
-
-        // Get name of the method
-        var methodName = methodDecl.get("name");
-
-        System.out.println("[TODO] TypeUtils.getMethodDeclSignature(): Supporting only methods with a single parameter that is an int, needs to be expanded");
-        var params = List.of(intType());
-
-        // Create method signature with method name and types of parameters
-        return new Signature(methodName, params);
-    }
-
-
     private JmmType getBinExprType(JmmNode binaryExpr) {
-
-        // Get operator
         String operator = binaryExpr.get("op");
 
         return switch (operator) {
-            case "+", "*" -> intType();
-            default ->
-                    throw new RuntimeException("Unknown operator '" + operator + "' of expression '" + binaryExpr + "'");
+            case "+", "-", "*", "/" -> intType();
+            case "&&", "||" -> boolType();
+            case "<", ">", "<=", ">=" -> boolType();
+            case "==", "!=" -> boolType();
+            default -> throw new RuntimeException("Unknown operator '" + operator + "' of expression '" + binaryExpr + "'");
         };
     }
 
     private JmmType getVarExprType(JmmNode varRefExpr) {
-        System.out.println("[TODO] TypeUtils.getVarExprType(): Implement type inference for VarExpr. You will need to determine in which method the VarRef is and use the symbol table");
-        return intType();
+        var varName = varRefExpr.get("name");
+        
+        for (var method : table.getMethods()) {
+            var param = method.parameters().stream()
+                .filter(p -> p.name().equals(varName))
+                .findFirst();
+            if (param.isPresent()) {
+                return param.get().type();
+            }
+            
+            var local = method.getLocalVariable(varName);
+            if (local.isPresent()) {
+                return local.get().type();
+            }
+        }
+        
+        var field = table.getField(varName);
+        if (field.isPresent()) {
+            return field.get().type();
+        }
+        
+        throw new RuntimeException("Variable '" + varName + "' not found in symbol table");
+    }
+
+    private JmmType getNewObjectType(JmmNode newObject) {
+        var className = newObject.get("name");
+        return new JmmClassType(className, false, false);
+    }
+
+    private JmmType getNewArrayType(JmmNode newArray) {
+        return new JmmArrayType(JmmPrimitiveType.INT, 1);
+    }
+
+    private JmmType getMethodCallType(JmmNode methodCall) {
+        var methodName = methodCall.get("methodName");
+        var args = getMethodCallArgs(methodCall);
+        var paramTypes = args.stream().map(this::getExprType).toList();
+        
+        var method = findMethod(methodName, paramTypes);
+        if (method.isPresent()) {
+            return method.get().returnType();
+        }
+        
+        throw new RuntimeException("Method '" + methodName + "' not found");
+    }
+
+    private Optional<MethodSymbol> findMethod(String name, List<JmmType> paramTypes) {
+        var signature = new Signature(name, paramTypes);
+        var method = table.getMethod(signature);
+        if (method.isPresent()) {
+            return method;
+        }
+        
+        var methodsWithName = table.getMethods(name);
+        for (var m : methodsWithName) {
+            if (m.parameters().size() == paramTypes.size()) {
+                boolean match = true;
+                for (int i = 0; i < paramTypes.size(); i++) {
+                    if (!m.parameters().get(i).type().equals(paramTypes.get(i))) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) {
+                    return Optional.of(m);
+                }
+            }
+        }
+        
+        return findMethodInParent(name, paramTypes);
+    }
+
+    private Optional<MethodSymbol> findMethodInParent(String name, List<JmmType> paramTypes) {
+        var superName = table.getSuperFullyQualifiedName();
+        if (superName == null) {
+            return Optional.empty();
+        }
+        
+        var parentTable = table.getImportedSymbolTable(superName);
+        if (parentTable.isEmpty()) {
+            return Optional.empty();
+        }
+        
+        var methods = parentTable.get().getMethods(name);
+        for (var m : methods) {
+            if (m.parameters().size() == paramTypes.size()) {
+                boolean match = true;
+                for (int i = 0; i < paramTypes.size(); i++) {
+                    if (!m.parameters().get(i).type().equals(paramTypes.get(i))) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) {
+                    return Optional.of(m);
+                }
+            }
+        }
+        
+        return Optional.empty();
+    }
+
+    public List<JmmNode> getMethodCallArgs(JmmNode methodCall) {
+        var args = new ArrayList<JmmNode>();
+        var children = methodCall.getChildren();
+        var startIndex = 0;
+        
+        if (JmmKind.METHOD_CALL.check(methodCall) && children.size() > 0) {
+            var firstChild = children.get(0);
+            if (JmmKind.THIS_EXPR.check(firstChild) || JmmKind.VAR_REF_EXPR.check(firstChild) || JmmKind.NEW_OBJECT.check(firstChild)) {
+                startIndex = 1;
+            }
+        }
+        
+        for (int i = startIndex; i < children.size(); i++) {
+            var child = children.get(i);
+            if (JmmKind.EXPR.check(child) || isExprKind(child.getKind())) {
+                args.add(child);
+            }
+        }
+        return args;
+    }
+
+    private boolean isExprKind(pt.up.fe.comp.jmm.ast.Kind kind) {
+        var parent = kind.extend();
+        return parent.isPresent() && parent.get().toString().equals("Expr");
+    }
+
+    public Signature getMethodDeclSignature(JmmNode methodDecl) {
+        var methodName = methodDecl.get("methodName");
+        var params = new ArrayList<JmmType>();
+        
+        for (var child : methodDecl.getChildren()) {
+            if (PARAM.check(child)) {
+                var typeNode = child.getObject("typeNode", JmmNode.class);
+                params.add(convertType(typeNode));
+            }
+        }
+        
+        return new Signature(methodName, params);
     }
 
 }

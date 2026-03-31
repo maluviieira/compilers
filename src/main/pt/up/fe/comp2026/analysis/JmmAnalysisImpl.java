@@ -9,6 +9,7 @@ import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.ReportType;
 import pt.up.fe.comp.jmm.report.Stage;
 import pt.up.fe.comp2026.symboltable.JmmSymbolTableBuilder;
+import pt.up.fe.comp2026.analysis.passes.MethodCallPass;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +28,7 @@ public class JmmAnalysisImpl implements JmmAnalysis {
      */
     private List<AnalysisPass> buildPasses(SymbolTable table) {
         return List.of(
-                // TODO: Add your analysis passes here
+                new MethodCallPass()
         );
     }
 
