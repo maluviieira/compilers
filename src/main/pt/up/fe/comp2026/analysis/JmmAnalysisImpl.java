@@ -29,7 +29,8 @@ public class JmmAnalysisImpl implements JmmAnalysis {
         return List.of(
                 new UndeclaredVariablePass(),
                 new TypeCheckingPass(),
-                new MethodCallValidationPass()
+                new MethodCallValidationPass(),
+                new ThisValidationPass()
         );
     }
 
