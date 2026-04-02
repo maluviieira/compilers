@@ -30,7 +30,8 @@ public class JmmAnalysisImpl implements JmmAnalysis {
                 new UndeclaredVariablePass(),
                 new TypeCheckingPass(),
                 new MethodCallValidationPass(),
-                new ThisValidationPass()
+                new ThisValidationPass(),
+                new InheritanceTypeCompatibilityPass()
         );
     }
 
