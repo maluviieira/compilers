@@ -44,22 +44,42 @@ public class TypeCheckingPass extends AnalysisVisitor {
 
     private Void visitAssignStmt(JmmNode node, SymbolTable table) {
         String varName = node.get("var");
-        var exprChildren = node.getChildren(EXPR);
         
-        if (exprChildren.isEmpty()) {
-            return null;
-        }
-        
-        JmmNode valueExpr = exprChildren.getFirst();
-
         // Get the type of the variable being assigned to
+        JmmType varType = null;
+        
+        // Check if it's a field
         var field = table.getField(varName);
-        if (field.isEmpty()) {
-            // Variable not found - will be caught by IdentifierVerificationPass
+        if (field.isPresent()) {
+            varType = field.get().type();
+        }
+        
+        // Check if it's a local variable
+        if (varType == null && currentMethod != null) {
+            var localVar = currentMethod.getLocalVariable(varName);
+            if (localVar.isPresent()) {
+                varType = localVar.get().type();
+            }
+        }
+        
+        // Check if it's a parameter
+        if (varType == null && currentMethod != null) {
+            var param = currentMethod.getParameter(varName);
+            if (param.isPresent()) {
+                varType = param.get().type();
+            }
+        }
+        
+        if (varType == null) {
+            // Variable not found - will be caught by UndeclaredVariablePass
             return null;
         }
 
-        JmmType varType = field.get().type();
+        // Get the expression being assigned (direct child, not wrapped in EXPR)
+        JmmNode valueExpr = node.getChild(0);
+        if (valueExpr == null) {
+            return null;
+        }
 
         // Get the type of the expression being assigned
         try {
