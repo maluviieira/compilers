@@ -23,6 +23,7 @@ LENGTH: 'length';
 IF     : 'if' ;
 ELSE   : 'else' ;
 WHILE  : 'while' ;
+FOR : 'for' ;
 
 INTEGER : '0' | [1-9][0-9]* ;
 ID : [a-zA-Z_$][a-zA-Z0-9_$]* ;
@@ -98,6 +99,18 @@ stmt
     | arr=expr '[' idx=expr ']' '=' val=expr ';'                 #ArrayAssignStmt
     | expr ';'                                                   #ExprStmt // Permite chamadas de métodos isoladas
     | RETURN (expr)? ';'                                         #ReturnStmt
+    |  FOR '(' forInit? ';' expr? ';' forUpdate? ')' body=stmt  #ForStmt
+    ;
+
+
+forInit
+    : type name=ID '=' value=expr  // int i = 0
+    | name=ID '=' value=expr       //  i = 0
+    ;
+
+forUpdate
+    : name=ID '=' value=expr       //  i = i + 1
+    | expr                         //  i++
     ;
 
 expr
