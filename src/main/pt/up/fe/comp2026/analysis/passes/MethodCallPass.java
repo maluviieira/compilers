@@ -41,6 +41,7 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         addVisit(JmmKind.IMPLICIT_METHOD_CALL, this::visitMethodCall);
         addVisit(JmmKind.BINARY_EXPR, this::visitBinaryExpr);
         addVisit(JmmKind.NEW_OBJECT, this::visitNewObject);
+        addVisit(JmmKind.NEW_OBJECT_WITH_ARGS, this::visitNewObjectWithArgs);
         addVisit(JmmKind.IMPORT_DECL, this::visitImport);
         setDefaultVisit(this::visitDefault);
     }
@@ -276,11 +277,94 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
             return null;
         }
         
+        if (!(table instanceof JmmSymbolTable jmmTable)) {
+            addReport(createError(node, "Cannot instantiate unknown class '" + className + "'"));
+            return null;
+        }
+        
         var isImported = table.getImports().stream()
             .anyMatch(imp -> imp.endsWith("." + className) || imp.equals(className));
         
         if (!isImported) {
             addReport(createError(node, "Cannot instantiate unknown class '" + className + "'"));
+            return null;
+        }
+        
+        var fullClassName = resolveClassName(table, className);
+        var parentTableOpt = jmmTable.getImportedSymbolTable(fullClassName);
+        
+        if (parentTableOpt.isEmpty()) {
+            return null;
+        }
+        
+        var parentTable = parentTableOpt.get();
+        var constructors = parentTable.getMethods("<init>");
+        
+        if (constructors.isEmpty()) {
+            addReport(createError(node, "Class '" + className + "' has no default constructor"));
+            return null;
+        }
+        
+        boolean hasNoArgConstructor = constructors.stream()
+            .anyMatch(c -> c.parameters().isEmpty());
+        
+        if (!hasNoArgConstructor) {
+            addReport(createError(node, "Class '" + className + "' has no default constructor"));
+        }
+        
+        return null;
+    }
+    
+    private Void visitNewObjectWithArgs(JmmNode node, SymbolTable table) {
+        var className = node.get("name");
+        
+        if (className.equals(table.getClassName())) {
+            return null;
+        }
+        
+        if (isJavaLangClass(className)) {
+            return null;
+        }
+        
+        var children = node.getChildren();
+        var argTypes = new ArrayList<JmmType>();
+        for (var child : children) {
+            if (isExpression(child)) {
+                var exprType = typeUtils.getExprType(child, currentMethod);
+                argTypes.add(exprType);
+            }
+        }
+        
+        if (!(table instanceof JmmSymbolTable jmmTable)) {
+            addReport(createError(node, "Cannot instantiate class '" + className + "'"));
+            return null;
+        }
+        
+        var fullClassName = resolveClassName(table, className);
+        var parentTableOpt = jmmTable.getImportedSymbolTable(fullClassName);
+        
+        if (parentTableOpt.isEmpty()) {
+            addReport(createError(node, "Cannot instantiate class '" + className + "'"));
+            return null;
+        }
+        
+        var parentTable = parentTableOpt.get();
+        var constructors = parentTable.getMethods("<init>");
+        
+        boolean foundConstructor = false;
+        for (var constructor : constructors) {
+            if (isCompatible(constructor, argTypes)) {
+                foundConstructor = true;
+                break;
+            }
+        }
+        
+        if (!foundConstructor) {
+            var argTypesStr = argTypes.stream()
+                .map(JmmType::toString)
+                .reduce((a, b) -> a + ", " + b)
+                .orElse("none");
+            addReport(createError(node, "No constructor found for class '" + className + "' with arguments (" + argTypesStr + ")"));
         }
         
         return null;
