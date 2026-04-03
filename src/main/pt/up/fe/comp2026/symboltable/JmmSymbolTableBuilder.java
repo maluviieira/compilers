@@ -101,27 +101,7 @@ public class JmmSymbolTableBuilder {
 
         }
 
-        // FIELDS - process after imports so we can resolve type names
-        // 1. get all var_decl children of the class declaration (can be direct children or inside classBody nodes)
-        var fieldNodes = new ArrayList<>(classDecl.getChildren(VAR_DECL));
-        // also get VAR_DECL nodes from classBody children
-        for (var classBodyNode : classDecl.getChildren(JmmKind.CLASS_BODY)) {
-            fieldNodes.addAll(classBodyNode.getChildren(VAR_DECL));
-        }
-
-        // 2. map those nodes to symbol objects
-        TypeUtils typeUtils = new TypeUtils(fullyQualifiedName, this.imports, this.importer);
-        for (var node : fieldNodes) {
-            String name = node.get("name");
-            JmmNode typeNode = node.getChild(0);
-            JmmType type = typeUtils.convertType(typeNode);
-
-            this.fields.add(new Symbol(type, name));
-        }
-
-        var methods = buildMethods(classDecl, typeUtils);
-
-        // resolve super class name if present
+        // Resolve super class first so we can pass it to TypeUtils
         String superFqn = null;
         if (classDecl.hasAttribute("parentName")) {
             String parentName = classDecl.get("parentName");
@@ -130,8 +110,9 @@ public class JmmSymbolTableBuilder {
                 reports.add(newError(classDecl, "Class '" + className + "' cannot extend itself"));
             }
             
-            // resolve the parent class name using the same logic as class types
-            superFqn = typeUtils.resolveClassName(parentName);
+            // resolve the parent class name - need a temporary TypeUtils without super info
+            TypeUtils tempTypeUtils = new TypeUtils(fullyQualifiedName, null, this.imports, this.importer);
+            superFqn = tempTypeUtils.resolveClassName(parentName);
             
             // check if the super class can be resolved
             if (superFqn.equals(parentName) && !parentName.equals(className)) {
@@ -142,6 +123,28 @@ public class JmmSymbolTableBuilder {
                 }
             }
         }
+
+        // Create TypeUtils with super class info
+        TypeUtils typeUtils = new TypeUtils(fullyQualifiedName, superFqn, this.imports, this.importer);
+
+        // FIELDS - process after imports so we can resolve type names
+        // 1. get all var_decl children of the class declaration (can be direct children or inside classBody nodes)
+        var fieldNodes = new ArrayList<>(classDecl.getChildren(VAR_DECL));
+        // also get VAR_DECL nodes from classBody children
+        for (var classBodyNode : classDecl.getChildren(JmmKind.CLASS_BODY)) {
+            fieldNodes.addAll(classBodyNode.getChildren(VAR_DECL));
+        }
+
+        // 2. map those nodes to symbol objects
+        for (var node : fieldNodes) {
+            String name = node.get("name");
+            JmmNode typeNode = node.getChild(0);
+            JmmType type = typeUtils.convertType(typeNode);
+
+            this.fields.add(new Symbol(type, name));
+        }
+
+        var methods = buildMethods(classDecl, typeUtils);
 
         var symbolTable = new JmmSymbolTable(this.imports, fullyQualifiedName, superFqn, this.fields, methods, importer);
 
