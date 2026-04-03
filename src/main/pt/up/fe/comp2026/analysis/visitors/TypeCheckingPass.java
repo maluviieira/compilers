@@ -3,11 +3,14 @@ package pt.up.fe.comp2026.analysis;
 import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
+import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
 import pt.up.fe.comp2026.ast.NodeUtils;
 import pt.up.fe.comp2026.ast.TypeUtils;
+
+import java.util.List;
 
 import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
 
@@ -24,6 +27,14 @@ public class TypeCheckingPass extends AnalysisVisitor {
         addVisit(METHOD_DECL, this::visitMethodDecl);
         addVisit(ASSIGN_STMT, this::visitAssignStmt);
         addVisit(BINARY_EXPR, this::visitBinaryExpr);
+        addVisit(RELATIONAL_EXPR, this::visitBinaryExpr);
+        addVisit(EQUALITY_EXPR, this::visitBinaryExpr);
+        addVisit(LOGICAL_AND_EXPR, this::visitBinaryExpr);
+        addVisit(LOGICAL_OR_EXPR, this::visitBinaryExpr);
+        addVisit(UNARY_PLUS_EXPR, this::visitUnaryExpr);
+        addVisit(UNARY_MINUS_EXPR, this::visitUnaryExpr);
+        addVisit(PRE_INCREMENT_EXPR, this::visitUnaryExpr);
+        addVisit(PRE_DECREMENT_EXPR, this::visitUnaryExpr);
     }
 
     @Override
@@ -106,7 +117,13 @@ public class TypeCheckingPass extends AnalysisVisitor {
 
     private Void visitBinaryExpr(JmmNode node, SymbolTable table) {
         String operator = node.get("op");
-        var children = node.getChildren(EXPR);
+        
+        // Get children - check both EXPR wrapper and direct children
+        List<JmmNode> children = node.getChildren(EXPR);
+        if (children.size() < 2) {
+            // Try getting direct children for relational/equality/logical expressions
+            children = node.getChildren();
+        }
         
         if (children.size() < 2) {
             return null;
@@ -134,6 +151,38 @@ public class TypeCheckingPass extends AnalysisVisitor {
             }
         } catch (Exception e) {
             // If we can't determine the types, we skip the check
+        }
+
+        return null;
+    }
+
+    private Void visitUnaryExpr(JmmNode node, SymbolTable table) {
+        String operator = node.get("op");
+        
+        // Get the inner operand
+        JmmNode inner = node.getChild(0);
+        if (inner == null) {
+            return null;
+        }
+
+        try {
+            JmmType innerType = typeUtils.getExprType(inner);
+
+            // Unary +, -, ++, -- require int operand
+            if (!typeUtils.areTypesCompatible(JmmPrimitiveType.INT, innerType)) {
+                var message = String.format(
+                    "Incompatible operand for operation '%s': %s (expected int)", 
+                    operator, innerType);
+                addReport(Report.newError(
+                    Stage.SEMANTIC,
+                    NodeUtils.getLine(node),
+                    NodeUtils.getColumn(node),
+                    message,
+                    null
+                ));
+            }
+        } catch (Exception e) {
+            // If we can't determine the type, we skip the check
         }
 
         return null;

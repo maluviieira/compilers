@@ -140,6 +140,8 @@ public class TypeUtils {
             case FIELD_ACCESS -> getFieldAccessType(expr);
             case METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS -> getMethodCallType(expr);
             case NOT_EXPR -> JmmPrimitiveType.BOOLEAN;
+            case UNARY_PLUS_EXPR, UNARY_MINUS_EXPR -> intType();
+            case PRE_INCREMENT_EXPR, PRE_DECREMENT_EXPR -> intType();
             case PARENTHESIS -> {
                 JmmNode inner = expr.getChild(0);
                 yield getExprType(inner);
@@ -384,7 +386,7 @@ public class TypeUtils {
      */
     public boolean areBinaryOperandsCompatible(String operator, JmmType leftType, JmmType rightType) {
         return switch (operator) {
-            case "+", "-", "*", "/" -> {
+            case "+", "-", "*", "/", "%" -> {
                 // Arithmetic: both must be int
                 yield leftType.equals(intType()) && rightType.equals(intType());
             }
