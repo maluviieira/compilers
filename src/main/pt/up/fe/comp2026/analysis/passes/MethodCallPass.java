@@ -113,6 +113,7 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         }
 
         Optional<MethodSymbol> methodOpt = Optional.empty();
+        String receiverClassName = null;
         
         if (JmmKind.METHOD_CALL.check(node) && children.size() > 0) {
             var receiver = children.get(0);
@@ -123,12 +124,21 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
                         var classNameStr = receiverType.toString();
                         var className = extractClassName(classNameStr);
                         methodOpt = findMethodInClass(table, className, methodName, argTypes);
+                        if (methodOpt.isPresent() && methodOpt.get().isStatic()) {
+                            receiverClassName = className;
+                        }
                     }
                 } catch (Exception e) {
                     if (receiver.hasAttribute("name")) {
                         var receiverName = receiver.get("name");
                         if (receiverName != null) {
-                            methodOpt = findMethodInClass(table, receiverName, methodName, argTypes);
+                            var staticMethodOpt = findStaticMethodInClass(table, receiverName, methodName, argTypes);
+                            if (staticMethodOpt.isPresent()) {
+                                methodOpt = staticMethodOpt;
+                                receiverClassName = receiverName;
+                            } else {
+                                methodOpt = findMethodInClass(table, receiverName, methodName, argTypes);
+                            }
                         }
                     }
                 }
@@ -139,11 +149,43 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
             methodOpt = findMethod(table, methodName, argTypes);
         }
         
-        if (methodOpt.isEmpty()) {
+        if (methodOpt.isPresent()) {
+            var method = methodOpt.get();
+            if (receiverClassName != null && !method.isStatic()) {
+                addReport(createError(node, "Cannot invoke non-static method '" + methodName + "' on class '" + receiverClassName + "'"));
+            } else if (receiverClassName != null && method.isStatic()) {
+                node.putObject("className", receiverClassName);
+            }
+        } else {
             addReport(createError(node, "Cannot find method '" + methodName + "' with compatible arguments"));
         }
         
         return null;
+    }
+    
+    private Optional<MethodSymbol> findStaticMethodInClass(SymbolTable table, String className, String methodName, List<JmmType> argTypes) {
+        if (table instanceof JmmSymbolTable jmmTable) {
+            if (className.equals(table.getClassName())) {
+                var methods = table.getMethods(methodName);
+                for (var method : methods) {
+                    if (method.isStatic() && isCompatible(method, argTypes)) {
+                        return Optional.of(method);
+                    }
+                }
+            }
+            var fullClassName = resolveClassName(table, className);
+            var parentTableOpt = jmmTable.getImportedSymbolTable(fullClassName);
+            if (parentTableOpt.isPresent()) {
+                var parentTable = parentTableOpt.get();
+                var methods = parentTable.getMethods(methodName);
+                for (var method : methods) {
+                    if (method.isStatic() && isCompatible(method, argTypes)) {
+                        return Optional.of(method);
+                    }
+                }
+            }
+        }
+        return Optional.empty();
     }
     
     private Optional<MethodSymbol> findMethodInClass(SymbolTable table, String className, String methodName, List<JmmType> argTypes) {
