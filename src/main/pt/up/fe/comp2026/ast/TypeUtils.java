@@ -28,20 +28,28 @@ import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
 public class TypeUtils {
 
     private final String currentClassFqn;
+    private final String currentClassSuper;
     private final List<String> imports;
     private final Importer importer;
+    private final SymbolTable symbolTable;
     private MethodSymbol currentMethod;
 
-    public TypeUtils(String currentClassFqn, List<String> imports, Importer importer) {
+    public TypeUtils(String currentClassFqn, String currentClassSuper, List<String> imports, Importer importer) {
+        this(currentClassFqn, currentClassSuper, imports, importer, null);
+    }
+
+    private TypeUtils(String currentClassFqn, String currentClassSuper, List<String> imports, Importer importer, SymbolTable symbolTable) {
         this.currentClassFqn = currentClassFqn;
+        this.currentClassSuper = currentClassSuper;
         this.imports = imports;
         this.importer = importer;
+        this.symbolTable = symbolTable;
         this.currentMethod = null;
     }
 
     public static TypeUtils with(SymbolTable table) {
         JmmSymbolTable jmmTable = (JmmSymbolTable) table;
-        return new TypeUtils(jmmTable.getFullyQualifiedName(), jmmTable.getImports(), jmmTable.getImporter());
+        return new TypeUtils(jmmTable.getFullyQualifiedName(), jmmTable.getSuperFullyQualifiedName(), jmmTable.getImports(), jmmTable.getImporter(), table);
     }
 
     public static JmmPrimitiveType intType() {
@@ -108,7 +116,11 @@ public class TypeUtils {
     }
 
     private boolean isImported(String simpleName) {
-        return getImportedFullyQualifiedName(simpleName).isPresent();
+        if (getImportedFullyQualifiedName(simpleName).isPresent()) {
+            return true;
+        }
+        // Check implicit imports (like java.lang.*)
+        return importer.tryImplicitImport(simpleName).isPresent();
     }
 
 
@@ -132,6 +144,12 @@ public class TypeUtils {
                 JmmNode inner = expr.getChild(0);
                 yield getExprType(inner);
             }
+            case THIS_LITERAL -> JmmClassType.ofInstance(currentClassFqn, true);
+            case NEW_OBJECT -> {
+                String className = expr.get("name");
+                String fqn = resolveClassName(className);
+                yield JmmClassType.ofInstance(fqn, isImported(className));
+            }
             default ->
                     throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
         };
@@ -146,7 +164,14 @@ public class TypeUtils {
         var methodName = methodDecl.get("methodName");
 
         // Get all parameters and their types
-        var paramNodes = methodDecl.getChildren(JmmKind.METHOD_PARAM);
+        List<JmmNode> paramNodes;
+        var paramListChildren = methodDecl.getChildren(JmmKind.PARAMETER_LIST);
+        if (!paramListChildren.isEmpty()) {
+            paramNodes = paramListChildren.getFirst().getChildren(JmmKind.METHOD_PARAM);
+        } else {
+            paramNodes = methodDecl.getChildren(JmmKind.METHOD_PARAM);
+        }
+        
         List<JmmType> params = new ArrayList<>();
         
         for (JmmNode param : paramNodes) {
@@ -214,7 +239,41 @@ public class TypeUtils {
     }
 
     private JmmType getMethodCallType(JmmNode methodCall) {
-        // For now, return int - needs symbol table for proper implementation
+        // Get the method name - check both "name" and "methodName" attributes
+        String methodName = methodCall.get("name");
+        
+        // Get the method arguments to build the signature
+        List<JmmNode> arguments;
+        if (methodCall.getKind() == JmmKind.METHOD_CALL_MULTI_ARGS) {
+            arguments = methodCall.getChildren(JmmKind.EXPR);
+        } else if (methodCall.getKind() == JmmKind.METHOD_CALL_SINGLE_ARG) {
+            arguments = List.of(methodCall.getChild(methodCall.getChildren().size() - 1));
+        } else {
+            arguments = List.of();
+        }
+        
+        // Build the signature with argument types
+        List<JmmType> paramTypes = new ArrayList<>();
+        for (JmmNode arg : arguments) {
+            try {
+                paramTypes.add(getExprType(arg));
+            } catch (Exception e) {
+                // If we can't determine the type, use int as fallback
+                paramTypes.add(intType());
+            }
+        }
+        
+        Signature sig = new Signature(methodName, paramTypes);
+        
+        // Look up the method in the symbol table
+        if (symbolTable != null) {
+            var method = symbolTable.getMethod(sig);
+            if (method.isPresent()) {
+                return method.get().returnType();
+            }
+        }
+        
+        // Fallback to int
         return intType();
     }
 
@@ -236,9 +295,85 @@ public class TypeUtils {
         
         // Class type compatibility (subclassing)
         if (targetType instanceof JmmClassType && sourceType instanceof JmmClassType) {
-            // For now, only exact match works
-            // TODO: implement inheritance checking
-            return targetType.equals(sourceType);
+            JmmClassType targetClass = (JmmClassType) targetType;
+            JmmClassType sourceClass = (JmmClassType) sourceType;
+            
+            // Check if source is subtype of target
+            String sourceName = sourceClass.fullyQualifiedName();
+            String targetName = targetClass.fullyQualifiedName();
+            
+            // Same class
+            if (sourceName.equals(targetName)) {
+                return true;
+            }
+            
+            // Check if source is the current class
+            if (sourceName.equals(currentClassFqn) && currentClassSuper != null) {
+                // Check if target is the current class's superclass
+                if (isSubtypeOf(currentClassSuper, targetName)) {
+                    return true;
+                }
+            }
+            
+            // Try using reflection for Java standard library classes
+            try {
+                Class<?> sourceClazz = Class.forName(sourceName);
+                Class<?> targetClazz = Class.forName(targetName);
+                return targetClazz.isAssignableFrom(sourceClazz);
+            } catch (ClassNotFoundException e) {
+                // Not a standard library class, continue
+            }
+            
+            // Try using the importer's symbol table to check inheritance for user classes
+            try {
+                var sourceSymbolTable = importer.getSymbolTableOf(sourceName);
+                if (sourceSymbolTable.isPresent()) {
+                    var superClass = sourceSymbolTable.get().getSuperFullyQualifiedName();
+                    if (superClass != null && !superClass.isEmpty()) {
+                        // Directly check if target is the superclass
+                        if (superClass.equals(targetName)) {
+                            return true;
+                        }
+                        // Check inheritance chain recursively
+                        return isSubtypeOf(superClass, targetName);
+                    }
+                }
+            } catch (Exception e) {
+                // Fall through
+            }
+            
+            return false;
+        }
+        
+        return false;
+    }
+    
+    private boolean isSubtypeOf(String sourceName, String targetName) {
+        // Same class
+        if (sourceName.equals(targetName)) {
+            return true;
+        }
+        
+        // Try reflection for Java standard library
+        try {
+            Class<?> sourceClazz = Class.forName(sourceName);
+            Class<?> targetClazz = Class.forName(targetName);
+            return targetClazz.isAssignableFrom(sourceClazz);
+        } catch (ClassNotFoundException e) {
+            // Not a standard library class
+        }
+        
+        // Try symbol table
+        try {
+            var sourceSymbolTable = importer.getSymbolTableOf(sourceName);
+            if (sourceSymbolTable.isPresent()) {
+                var superClass = sourceSymbolTable.get().getSuperFullyQualifiedName();
+                if (superClass != null && !superClass.isEmpty()) {
+                    return isSubtypeOf(superClass, targetName);
+                }
+            }
+        } catch (Exception e) {
+            // Fall through
         }
         
         return false;
