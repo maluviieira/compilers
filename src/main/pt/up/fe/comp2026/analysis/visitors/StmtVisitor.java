@@ -17,7 +17,6 @@ public class StmtVisitor extends AnalysisVisitor {
     private TypeUtils typeUtils;
     private MethodSymbol currentMethod;
 
-
     @Override
     protected void buildVisitor() {
         addVisit(JmmKind.METHOD_DECL, this::visitMethodDecl);
@@ -26,7 +25,6 @@ public class StmtVisitor extends AnalysisVisitor {
         addVisit(JmmKind.WHILE_STMT, this::visitIfWhileStmt);
         addVisit(JmmKind.FOR_STMT, this::visitForStmt);
     }
-
 
     private Void visitMethodDecl(JmmNode method, SymbolTable table) {
         // Initialize TypeUtils for the current method context
@@ -39,12 +37,10 @@ public class StmtVisitor extends AnalysisVisitor {
     }
 
     private Void visitIfWhileStmt(JmmNode jmmNode, SymbolTable table) {
-
         JmmNode conditionNode = jmmNode.getChild(0);
         JmmType condType = typeUtils.getExprType(conditionNode);
 
         if (condType == null || !typeUtils.areTypesCompatible(JmmPrimitiveType.BOOLEAN, condType)) {
-
             String typeName = condType != null ? condType.toString() : "unknown";
             String message = String.format("Condition in %s must be boolean, got %s", jmmNode.getKind(), typeName);
 
@@ -63,28 +59,65 @@ public class StmtVisitor extends AnalysisVisitor {
     }
 
     private Void visitForStmt(JmmNode jmmNode, SymbolTable table) {
-
-
-        System.out.println("symbol table");
-        System.out.println(table);
         JmmNode initNode = jmmNode.getChild(0);
-
         JmmNode conditionNode = jmmNode.getChild(1);
         JmmNode updateNode = jmmNode.getChild(2);
 
-
-        if (!conditionNode.getKind().equals("EmptyNode") && conditionNode.getNumChildren() > 0) {
+        // Verificação da condição
+        if (!conditionNode.getKind().equals("EmptyNode")) {
             JmmType condType = typeUtils.getExprType(conditionNode);
-
             if (condType == null || !typeUtils.areTypesCompatible(JmmPrimitiveType.BOOLEAN, condType)) {
                 addSemanticError(jmmNode, "For loop condition must evaluate to a boolean.");
             }
         }
 
+        // Verificação de tipos em init
+        if (!initNode.getKind().equals("EmptyNode")) {
+            String varName = initNode.get("name");
+            JmmNode exprNode = initNode.getChild(0);
+            JmmType exprType = typeUtils.getExprType(exprNode);
+            JmmType varType = getVariableType(varName, table);
+            if (varType != null && exprType != null && !typeUtils.areTypesCompatible(varType, exprType)) {
+                addSemanticError(initNode, "Type mismatch in for init assignment: cannot assign " + exprType + " to " + varType);
+            }
+        }
+
+        // Verificação de tipos em update
+        if (!updateNode.getKind().equals("EmptyNode")) {
+            if (updateNode.hasAttribute("name")) {
+                String varName = updateNode.get("name");
+                JmmNode exprNode = updateNode.getChild(0);
+                JmmType exprType = typeUtils.getExprType(exprNode);
+                JmmType varType = getVariableType(varName, table);
+                if (varType != null && exprType != null && !typeUtils.areTypesCompatible(varType, exprType)) {
+                    addSemanticError(updateNode, "Type mismatch in for update assignment: cannot assign " + exprType + " to " + varType);
+                }
+            }
+        }
 
         return null;
     }
 
+    private JmmType getVariableType(String varName, SymbolTable table) {
+        JmmType varType = null;
+        var field = table.getField(varName);
+        if (field.isPresent()) {
+            varType = field.get().type();
+        }
+        if (varType == null && currentMethod != null) {
+            var local = currentMethod.getLocalVariable(varName);
+            if (local.isPresent()) {
+                varType = local.get().type();
+            }
+        }
+        if (varType == null && currentMethod != null) {
+            var param = currentMethod.getParameter(varName);
+            if (param.isPresent()) {
+                varType = param.get().type();
+            }
+        }
+        return varType;
+    }
 
     private void addSemanticError(JmmNode node, String message) {
         int line = node.hasAttribute("line") ? Integer.parseInt(node.get("line")) : -1;
@@ -98,6 +131,4 @@ public class StmtVisitor extends AnalysisVisitor {
                 null
         ));
     }
-
-
 }
