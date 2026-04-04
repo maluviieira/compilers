@@ -140,6 +140,7 @@ public class TypeUtils {
             case FIELD_ACCESS -> getFieldAccessType(expr);
             case METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS -> getMethodCallType(expr);
             case NOT_EXPR -> JmmPrimitiveType.BOOLEAN;
+            case RELATIONAL_EXPR, EQUALITY_EXPR, LOGICAL_AND_EXPR, LOGICAL_OR_EXPR -> JmmPrimitiveType.BOOLEAN;
             case UNARY_PLUS_EXPR, UNARY_MINUS_EXPR -> intType();
             case PRE_INCREMENT_EXPR, PRE_DECREMENT_EXPR -> intType();
             case PARENTHESIS -> {
@@ -152,6 +153,9 @@ public class TypeUtils {
                 String fqn = resolveClassName(className);
                 yield JmmClassType.ofInstance(fqn, isImported(className));
             }
+            case NEW_INT_ARRAY -> JmmArrayType.of(intType());
+            case NEW_INT_ARRAY_EMPTY -> JmmArrayType.of(intType());
+            case NEW_INT_ARRAY_WITH_INIT -> JmmArrayType.of(intType());
             default ->
                     throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
         };
@@ -385,6 +389,11 @@ public class TypeUtils {
      * Check if operands in a binary operation are compatible
      */
     public boolean areBinaryOperandsCompatible(String operator, JmmType leftType, JmmType rightType) {
+        // arrays cannot be used in any binary operations
+        if (leftType instanceof JmmArrayType || rightType instanceof JmmArrayType) {
+            return false;
+        }
+        
         return switch (operator) {
             case "+", "-", "*", "/", "%" -> {
                 // Arithmetic: both must be int
