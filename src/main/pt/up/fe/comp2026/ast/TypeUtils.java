@@ -117,6 +117,8 @@ public class TypeUtils {
             case INTEGER_LITERAL -> intType();
             case BOOL_LITERAL -> boolType();
             case BINARY_EXPR -> getBinExprType(expr);
+            case RELATIONAL_EXPR -> boolType();
+            case LOGICAL_AND_EXPR, LOGICAL_OR_EXPR -> boolType();
             case VAR_REF_EXPR -> {
                 var type = getVarExprType(expr, currentMethod);
                 if (type == null) {
@@ -135,6 +137,7 @@ public class TypeUtils {
             case NEW_INT_ARRAY, NEW_INT_ARRAY_EMPTY, NEW_INT_ARRAY_WITH_INIT -> getNewArrayType(expr);
             case METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS, IMPLICIT_METHOD_CALL_NO_ARGS, IMPLICIT_METHOD_CALL -> getMethodCallType(expr);
             case ARRAY_LENGTH -> intType();
+            case ARRAY_ACCESS -> intType();
             case STRING_LITERAL -> new JmmClassType("String", false, false);
             case NOT_EXPR -> boolType();
             case UNARY_PLUS_EXPR, UNARY_MINUS_EXPR, PRE_INCREMENT_EXPR, PRE_DECREMENT_EXPR -> intType();
@@ -220,6 +223,9 @@ public class TypeUtils {
 
     private JmmType getMethodCallType(JmmNode methodCall) {
         var methodName = methodCall.get("methodName");
+        if (methodName == null) {
+            methodName = methodCall.get("name");
+        }
         var args = getMethodCallArgs(methodCall);
         var paramTypes = args.stream().map(this::getExprType).toList();
         
@@ -318,9 +324,27 @@ public class TypeUtils {
         var methodName = methodDecl.get("methodName");
         var params = new ArrayList<JmmType>();
         
-        for (var child : methodDecl.getChildren()) {
-            if (METHOD_PARAM.check(child)) {
-                var typeNode = child.getObject("typeNode", JmmNode.class);
+        // Get parameters either directly from METHOD_DECL or from PARAMETER_LIST child
+        List<JmmNode> paramNodes;
+        var paramListChildren = methodDecl.getChildren(PARAMETER_LIST);
+        if (!paramListChildren.isEmpty()) {
+            // Parameters are in a PARAMETER_LIST child
+            paramNodes = paramListChildren.getFirst().getChildren(METHOD_PARAM);
+        } else {
+            // Parameters are direct children (fallback for older grammar)
+            paramNodes = methodDecl.getChildren(METHOD_PARAM);
+        }
+        
+        for (var paramNode : paramNodes) {
+            var typeNode = paramNode.getObject("typeNode", JmmNode.class);
+            if (typeNode == null) {
+                // Fallback: try to get first TYPE child
+                var typeChildren = paramNode.getChildren(TYPE);
+                if (!typeChildren.isEmpty()) {
+                    typeNode = typeChildren.get(0);
+                }
+            }
+            if (typeNode != null) {
                 params.add(convertType(typeNode));
             }
         }
@@ -385,6 +409,75 @@ public class TypeUtils {
             }
         }
         return false;
+    }
+
+    public boolean areTypesCompatible(JmmType targetType, JmmType sourceType) {
+        // Same type
+        if (targetType.equals(sourceType)) {
+            return true;
+        }
+        
+        // Both are arrays - check element types
+        if (targetType instanceof JmmArrayType && sourceType instanceof JmmArrayType) {
+            JmmType targetElem = ((JmmArrayType) targetType).itemType();
+            JmmType sourceElem = ((JmmArrayType) sourceType).itemType();
+            return areTypesCompatible(targetElem, sourceElem);
+        }
+        
+        // Class type compatibility (subclassing)
+        if (targetType instanceof JmmClassType && sourceType instanceof JmmClassType) {
+            JmmClassType targetClass = (JmmClassType) targetType;
+            JmmClassType sourceClass = (JmmClassType) sourceType;
+            
+            // Check if source is subtype of target
+            String sourceName = sourceClass.fullyQualifiedName();
+            String targetName = targetClass.fullyQualifiedName();
+            
+            // Same class
+            if (sourceName.equals(targetName)) {
+                return true;
+            }
+            
+            // Check if source is the current class
+            if (className != null && sourceName.equals(className) && table != null && table.getSuperFullyQualifiedName() != null) {
+                // Check if target is the current class's superclass
+                String superName = table.getSuperFullyQualifiedName();
+                if (superName != null && isSubtypeOf(superName, targetName)) {
+                    return true;
+                }
+            }
+            
+            // Try using reflection for Java standard library classes
+            try {
+                Class<?> sourceClazz = Class.forName(sourceName);
+                Class<?> targetClazz = Class.forName(targetName);
+                return targetClazz.isAssignableFrom(sourceClazz);
+            } catch (ClassNotFoundException e) {
+                // One or both classes not found via reflection
+                return false;
+            }
+        }
+        
+        return false;
+    }
+
+    private boolean isSubtypeOf(String sourceType, String targetType) {
+        if (sourceType.equals(targetType)) {
+            return true;
+        }
+        
+        if (table == null) {
+            return false;
+        }
+        
+        // Try reflection approach for built-in types
+        try {
+            Class<?> sourceClazz = Class.forName(sourceType);
+            Class<?> targetClazz = Class.forName(targetType);
+            return targetClazz.isAssignableFrom(sourceClazz);
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
     }
 
 }

@@ -42,7 +42,7 @@ public class StmtVisitor extends AnalysisVisitor {
         JmmNode conditionNode = jmmNode.getChild(0);
         JmmType condType = typeUtils.getExprType(conditionNode);
 
-        if (condType == null || !areTypesCompatible(JmmPrimitiveType.BOOLEAN, condType)) {
+        if (condType == null || !typeUtils.areTypesCompatible(JmmPrimitiveType.BOOLEAN, condType)) {
             String typeName = condType != null ? condType.toString() : "unknown";
             String message = String.format("Condition in %s must be boolean, got %s", jmmNode.getKind(), typeName);
 
@@ -68,7 +68,7 @@ public class StmtVisitor extends AnalysisVisitor {
         // Verificação da condição
         if (!conditionNode.getKind().equals("EmptyNode")) {
             JmmType condType = typeUtils.getExprType(conditionNode);
-            if (condType == null || !areTypesCompatible(JmmPrimitiveType.BOOLEAN, condType)) {
+            if (condType == null || !typeUtils.areTypesCompatible(JmmPrimitiveType.BOOLEAN, condType)) {
                 addSemanticError(jmmNode, "For loop condition must evaluate to a boolean.");
             }
         }
@@ -79,7 +79,7 @@ public class StmtVisitor extends AnalysisVisitor {
             JmmNode exprNode = initNode.getChild(0);
             JmmType exprType = typeUtils.getExprType(exprNode);
             JmmType varType = getVariableType(varName, table);
-            if (varType != null && exprType != null && !areTypesCompatible(varType, exprType)) {
+            if (varType != null && exprType != null && !typeUtils.areTypesCompatible(varType, exprType)) {
                 addSemanticError(initNode, "Type mismatch in for init assignment: cannot assign " + exprType + " to " + varType);
             }
         }
@@ -91,7 +91,7 @@ public class StmtVisitor extends AnalysisVisitor {
                 JmmNode exprNode = updateNode.getChild(0);
                 JmmType exprType = typeUtils.getExprType(exprNode);
                 JmmType varType = getVariableType(varName, table);
-                if (varType != null && exprType != null && !areTypesCompatible(varType, exprType)) {
+                if (varType != null && exprType != null && !typeUtils.areTypesCompatible(varType, exprType)) {
                     addSemanticError(updateNode, "Type mismatch in for update assignment: cannot assign " + exprType + " to " + varType);
                 }
             }
@@ -132,27 +132,5 @@ public class StmtVisitor extends AnalysisVisitor {
                 message,
                 null
         ));
-    }
-
-    /**
-     * Check if two types are compatible for assignment.
-     */
-    private boolean areTypesCompatible(JmmType targetType, JmmType sourceType) {
-        if (targetType == null || sourceType == null) {
-            return true; // Can't check, allow it
-        }
-        
-        // Exact match
-        if (targetType.equals(sourceType)) {
-            return true;
-        }
-        
-        // If both are arrays, check if base types match
-        if (targetType.isArray() && sourceType.isArray()) {
-            // Both are arrays - recursively check item types
-            return areTypesCompatible(targetType.asArray().itemType(), sourceType.asArray().itemType());
-        }
-        
-        return false;
     }
 }
