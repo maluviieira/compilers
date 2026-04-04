@@ -37,7 +37,10 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
     @Override
     protected void buildVisitor() {
         addVisit(JmmKind.METHOD_DECL, this::visitMethodDecl);
-        addVisit(JmmKind.METHOD_CALL, this::visitMethodCall);
+        addVisit(JmmKind.METHOD_CALL_NO_ARGS, this::visitMethodCall);
+        addVisit(JmmKind.METHOD_CALL_SINGLE_ARG, this::visitMethodCall);
+        addVisit(JmmKind.METHOD_CALL_MULTI_ARGS, this::visitMethodCall);
+        addVisit(JmmKind.IMPLICIT_METHOD_CALL_NO_ARGS, this::visitMethodCall);
         addVisit(JmmKind.IMPLICIT_METHOD_CALL, this::visitMethodCall);
         addVisit(JmmKind.BINARY_EXPR, this::visitBinaryExpr);
         addVisit(JmmKind.UNARY_MINUS_EXPR, this::visitUnaryExpr);
@@ -250,13 +253,20 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
     }
 
     private Void visitMethodCall(JmmNode node, SymbolTable table) {
-        var methodName = node.get("methodName");
+        // Get method name - either from "methodName" (implicit calls) or "name" (explicit calls)
+        var methodName = node.hasAttribute("methodName") ? node.get("methodName") : node.get("name");
         
         var argTypes = new ArrayList<JmmType>();
         var children = node.getChildren();
         
-        int startIndex = JmmKind.METHOD_CALL.check(node) ? 1 : 0;
+        // Check if this is a method call with receiver (obj.method(...)) or implicit (method(...))
+        boolean hasReceiver = JmmKind.METHOD_CALL_NO_ARGS.check(node) || 
+                              JmmKind.METHOD_CALL_SINGLE_ARG.check(node) || 
+                              JmmKind.METHOD_CALL_MULTI_ARGS.check(node);
         
+        int startIndex = hasReceiver ? 1 : 0;
+        
+        // Collect argument types
         for (int i = startIndex; i < children.size(); i++) {
             var child = children.get(i);
             if (isExpression(child)) {
@@ -268,7 +278,7 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         Optional<MethodSymbol> methodOpt = Optional.empty();
         String receiverClassName = null;
         
-        if (JmmKind.METHOD_CALL.check(node) && children.size() > 0) {
+        if (hasReceiver && children.size() > 0) {
             var receiver = children.get(0);
             if (isExpression(receiver)) {
                 try {

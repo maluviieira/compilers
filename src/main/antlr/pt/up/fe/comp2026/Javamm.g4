@@ -23,6 +23,7 @@ FALSE: 'false' ;
 IF: 'if' ;
 ELSE: 'else' ;
 WHILE: 'while' ;
+FOR : 'for' ;
 LENGTH: 'length' ;
 
 INTEGER : '0' | [1-9][0-9]* ;
@@ -34,23 +35,22 @@ WS : [ \t\n\r\f]+ -> skip ;
 SINGLE_COMMENT: '//' ~[\r\n]*-> skip;
 BLOCK_COMMENT : '/*' .*? '*/' -> skip;
 
+//package is mandatory
+packageDecl
+    : PACKAGE path += ID ('.' path +=ID)* ';'
+    ;
+
 program
     : packageDecl importDecl* classNode=classDecl EOF
     ;
 
 importDecl:
-    IMPORT importPath+=ID ('.' importPath+=ID)* ';'
+    IMPORT name+=ID ('.' name +=ID)* ';'
 ;
 
-packageDecl
-    : PACKAGE path+=ID ('.' path+=ID)* ';'
-    ;
-
 classDecl
-    : CLASS name=ID (EXTENDS superClass=ID)?
+    : CLASS name=ID (EXTENDS parentName=ID)?
         '{'
-        varDecl*
-        methodDecl*
         classBody*
         '}'
     ;
@@ -61,11 +61,11 @@ classBody
     ;
 
 varDecl
-    : typeNode=type name=ID ';'
+    : typeNode = type name=ID ';'
     ;
 
-param
-    : typeNode=type name=ID
+methodParam
+    : typeNode = type name=ID
 ;
 
 type
@@ -80,7 +80,7 @@ type
 methodDecl locals[boolean isStatic=false]
     : visibility=(PUBLIC | PRIVATE | PROTECTED)? (STATIC {$isStatic=true;})?
         returnType=methodReturnType methodName=ID
-        '(' paramList? ')'
+        '(' parameterList? ')'
         '{' varDecl* stmt* '}'
     ;
 
@@ -89,50 +89,71 @@ methodReturnType
     | VOID
     ;
 
-paramList
-    : param (',' param)*
-    |
+parameterList
+    : params += methodParam (',' params += methodParam)*
     ;
 
 stmt
-    : '{' stmt* '}'                                             #CompoundStmt
-    | IF '(' expr ')' stmt (ELSE stmt)?                     #IfStmt
-    | WHILE '(' expr ')' stmt                               #WhileStmt
-    | var=ID '=' expr ';'                                    #AssignStmt
+    : '{' (stmt)* '}'                                            #CompoundStmt
+    | IF '(' condition=expr ')' then=stmt ELSE elseStmt=stmt     #IfStmt
+    | WHILE '(' condition=expr ')' body=stmt                     #WhileStmt
+    | var=ID '=' value=expr ';'                                  #AssignStmt
     | arr=expr '[' idx=expr ']' '=' val=expr ';'                 #ArrayAssignStmt
-    | expr ';'                                               #ExprStmt
-    | RETURN expr ';'                                        #ReturnStmt
-    | RETURN ';'                                             #ReturnVoidStmt
+    | expr ';'                                                   #ExprStmt
+    | RETURN (expr)? ';'                                         #ReturnStmt
+    | FOR '(' forInit? ';' expr? ';' forUpdate? ')' body=stmt    #ForStmt
+    ;
+
+forInit
+    : type name=ID '=' value=expr  // int i = 0
+    | name=ID '=' value=expr       //  i = 0
+    ;
+
+forUpdate
+    : name=ID '=' value=expr       //  i = i + 1
+    | expr                         //  i++
     ;
 
 expr
-    : '!' expr                                              #NotExpr
-    | '++' expr                                              #PreIncrementExpr
-    | '--' expr                                              #PreDecrementExpr
-    | '+' expr                                              #UnaryPlusExpr
-    | '-' expr                                              #UnaryMinusExpr
+    // Terminais e Parêntesis (Maior Precedência)
+    : value=INTEGER                         #IntegerLiteral
+    | value=STRING                          #StringLiteral
+    | TRUE                                  #BoolLiteral
+    | FALSE                                 #BoolLiteral
+    | THIS                                  #ThisExpr
+    | name=ID                               #VarRefExpr
+    | '(' inner=expr ')'                    #Parenthesis
 
-    | NEW name=ID '(' ')'                                  #NewObject
-    | NEW name=ID '(' expr (',' expr)* ')'                 #NewObjectWithArgs
-    | NEW INT '[' expr ']'                                 #NewArray
+    // Instanciação
+    | NEW INT '[' size=expr ']'             #NewIntArray
+    | NEW INT '[' ']' '{' '}'               #NewIntArrayEmpty
+    | NEW INT '[' ']' '{' elements+=expr (',' elements+=expr)* '}'  #NewIntArrayWithInit
+    | NEW name=ID '(' ')'                   #NewObject
+    | NEW name=ID '(' first=expr (',' rest+=expr)* ')'           #NewObjectWithArgs
 
-    | methodName=ID '(' (expr (',' expr)*)? ')' #ImplicitMethodCall
-    | expr '.' methodName=ID '(' (expr (',' expr)*)? ')' #MethodCall
+    // Acessos e Chamadas
+    | obj=expr '[' index=expr ']'          #ArrayAccess
+    | obj=expr '.' LENGTH                  #ArrayLength
+    | obj=expr '.' name=ID '(' ')'         #MethodCallNoArgs
+    | obj=expr '.' name=ID '(' singleArg=expr ')' #MethodCallSingleArg
+    | obj=expr '.' name=ID '(' first=expr ',' rest+=expr (',' rest+=expr)* ')' #MethodCallMultiArgs
+    | obj=expr '.' name=ID                 #FieldAccess
+    | methodName=ID '(' ')'                #ImplicitMethodCallNoArgs
+    | methodName=ID '(' first=expr (',' rest+=expr)* ')' #ImplicitMethodCall
 
-    | expr '.' LENGTH                                       #LengthExpr
-    | expr '[' index=expr ']'                              #ArrayAccess
+    // Unário
+    | op='!' inner=expr                     #NotExpr
+    | op='++' inner=expr                    #PreIncrementExpr
+    | op='--' inner=expr                    #PreDecrementExpr
+    | op='+' inner=expr                     #UnaryPlusExpr
+    | op='-' inner=expr                     #UnaryMinusExpr
 
-    | expr op=('*'|'/'|'%') expr                               #BinaryExpr
-    | expr op=('+'|'-') expr                               #BinaryExpr
-    | expr op=('<'|'>'|'<='|'>=') expr                   #BinaryExpr
-    | expr op=('&&'|'||') expr                             #BinaryExpr
-    | expr op=('=='|'!=') expr                             #BinaryExpr
-
-    | INTEGER                                               #IntegerLiteral
-    | STRING                                                #StringLiteral
-    | name=ID                                               #VarRefExpr
-    | THIS                                                  #ThisExpr
-    | TRUE                                                  #BoolLiteral
-    | FALSE                                                 #BoolLiteral
-    | '(' expr ')'                                          #Parenthesis
+    // Binários (Ordem de precedência: * / % + - < <= >= > == != && ||)
+    | left=expr op=('*' | '/' | '%') right=expr         #BinaryExpr
+    | left=expr op=('+' | '-') right=expr               #BinaryExpr
+    | left=expr op=('<' | '<=' | '>' | '>=') right=expr #RelationalExpr
+    | left=expr op=('==' | '!=') right=expr             #EqualityExpr
+    | left=expr op='&&' right=expr                      #LogicalAndExpr
+    | left=expr op='||' right=expr                      #LogicalOrExpr
     ;
+

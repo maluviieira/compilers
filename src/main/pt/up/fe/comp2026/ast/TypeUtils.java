@@ -132,9 +132,9 @@ public class TypeUtils {
                 yield new JmmClassType(className, false, false);
             }
             case NEW_OBJECT -> getNewObjectType(expr);
-            case NEW_ARRAY -> getNewArrayType(expr);
-            case METHOD_CALL, IMPLICIT_METHOD_CALL -> getMethodCallType(expr);
-            case LENGTH_EXPR -> intType();
+            case NEW_INT_ARRAY, NEW_INT_ARRAY_EMPTY, NEW_INT_ARRAY_WITH_INIT -> getNewArrayType(expr);
+            case METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS, IMPLICIT_METHOD_CALL_NO_ARGS, IMPLICIT_METHOD_CALL -> getMethodCallType(expr);
+            case ARRAY_LENGTH -> intType();
             case STRING_LITERAL -> new JmmClassType("String", false, false);
             case NOT_EXPR -> boolType();
             case UNARY_PLUS_EXPR, UNARY_MINUS_EXPR, PRE_INCREMENT_EXPR, PRE_DECREMENT_EXPR -> intType();
@@ -292,7 +292,8 @@ public class TypeUtils {
         var children = methodCall.getChildren();
         var startIndex = 0;
         
-        if (JmmKind.METHOD_CALL.check(methodCall) && children.size() > 0) {
+        // Handle all three method call types for methods with receiver
+        if (JmmKind.check(methodCall, METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS) && children.size() > 0) {
             var firstChild = children.get(0);
             if (JmmKind.THIS_EXPR.check(firstChild) || JmmKind.VAR_REF_EXPR.check(firstChild) || JmmKind.NEW_OBJECT.check(firstChild)) {
                 startIndex = 1;
@@ -318,7 +319,7 @@ public class TypeUtils {
         var params = new ArrayList<JmmType>();
         
         for (var child : methodDecl.getChildren()) {
-            if (PARAM.check(child)) {
+            if (METHOD_PARAM.check(child)) {
                 var typeNode = child.getObject("typeNode", JmmNode.class);
                 params.add(convertType(typeNode));
             }

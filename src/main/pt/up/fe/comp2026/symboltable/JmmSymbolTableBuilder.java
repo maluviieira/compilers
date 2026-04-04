@@ -83,7 +83,7 @@ public class JmmSymbolTableBuilder {
         // IMPORTS - process first so we can resolve types
         var importNodes = root.getChildren(IMPORT_DECL);
         for (var node : importNodes) {
-            List<String> importPathList = node.getObjectAsList("importPath", String.class);
+            List<String> importPathList = node.getObjectAsList("name", String.class);
             String fullImport = String.join(".", importPathList);
 
             // only add if not already present (de-duplicate)
@@ -101,37 +101,18 @@ public class JmmSymbolTableBuilder {
 
         }
 
-        // FIELDS - process after imports so we can resolve type names
-        // 1. get all var_decl children of the class declaration (can be direct children or inside classBody nodes)
-        var fieldNodes = new ArrayList<>(classDecl.getChildren(VAR_DECL));
-        // also get VAR_DECL nodes from classBody children
-        for (var classBodyNode : classDecl.getChildren(JmmKind.CLASS_BODY)) {
-            fieldNodes.addAll(classBodyNode.getChildren(VAR_DECL));
-        }
-
-        // 2. map those nodes to symbol objects
-        TypeUtils typeUtils = new TypeUtils(this.imports, this.importer, fullyQualifiedName);
-        for (var node : fieldNodes) {
-            String name = node.get("name");
-            JmmNode typeNode = node.getChild(0);
-            JmmType type = typeUtils.convertType(typeNode);
-
-            this.fields.add(new Symbol(type, name));
-        }
-
-        var methods = buildMethods(classDecl, typeUtils);
-
-        // resolve super class name if present
+        // Resolve super class first so we can pass it to TypeUtils
         String superFqn = null;
-        if (classDecl.hasAttribute("superClass")) {
-            String parentName = classDecl.get("superClass");
+        if (classDecl.hasAttribute("parentName")) {
+            String parentName = classDecl.get("parentName");
 
             if (parentName.equals(className)) {
                 reports.add(newError(classDecl, "Class '" + className + "' cannot extend itself"));
             }
             
-            // resolve the parent class name using the same logic as class types
-            superFqn = typeUtils.resolveClassName(parentName);
+            // resolve the parent class name - need a temporary TypeUtils without super info
+            TypeUtils tempTypeUtils = new TypeUtils(this.imports, this.importer, fullyQualifiedName);
+            superFqn = tempTypeUtils.resolveClassName(parentName);
             
             // check if the super class can be resolved
             if (superFqn.equals(parentName) && !parentName.equals(className)) {
@@ -142,6 +123,33 @@ public class JmmSymbolTableBuilder {
                 }
             }
         }
+
+        // Create TypeUtils with imports
+        TypeUtils typeUtils = new TypeUtils(this.imports, this.importer, fullyQualifiedName);
+
+        // FIELDS - process after imports so we can resolve type names
+        // 1. get all var_decl children of the class declaration (can be direct children or inside classBody nodes)
+        var fieldNodes = new ArrayList<>(classDecl.getChildren(VAR_DECL));
+        // also get VAR_DECL nodes from classBody children
+        for (var classBodyNode : classDecl.getChildren(JmmKind.CLASS_BODY)) {
+            fieldNodes.addAll(classBodyNode.getChildren(VAR_DECL));
+        }
+
+        // 2. map those nodes to symbol objects
+        for (var node : fieldNodes) {
+            String name = node.get("name");
+            JmmNode typeNode = node.getChild(0);
+            JmmType type = typeUtils.convertType(typeNode);
+
+            // Check if field type is void
+            if (type.equals(JmmPrimitiveType.VOID)) {
+                reports.add(newError(node, "Field '" + name + "' cannot have void type"));
+            }
+
+            this.fields.add(new Symbol(type, name));
+        }
+
+        var methods = buildMethods(classDecl, typeUtils);
 
         var symbolTable = new JmmSymbolTable(this.imports, fullyQualifiedName, superFqn, this.fields, methods, importer);
 
@@ -177,15 +185,15 @@ public class JmmSymbolTableBuilder {
             returnType = typeUtils.convertType(typeChildren.getFirst());
         }
 
-        // Get parameters either directly from METHOD_DECL or from paramList child
+        // Get parameters either directly from METHOD_DECL or from PARAMETER_LIST child
         List<JmmNode> paramNodes;
-        var paramListChildren = method.getChildren(PARAM_LIST);
+        var paramListChildren = method.getChildren(PARAMETER_LIST);
         if (!paramListChildren.isEmpty()) {
-            // Parameters are in a PARAM_LIST child
-            paramNodes = paramListChildren.getFirst().getChildren(PARAM);
+            // Parameters are in a PARAMETER_LIST child
+            paramNodes = paramListChildren.getFirst().getChildren(JmmKind.METHOD_PARAM);
         } else {
             // Parameters are direct children (fallback for older grammar)
-            paramNodes = method.getChildren(PARAM);
+            paramNodes = method.getChildren(JmmKind.METHOD_PARAM);
         }
         
         var params = paramNodes.stream()
@@ -194,7 +202,7 @@ public class JmmSymbolTableBuilder {
                     if (!seenNames.add(paramName)) {
                         reports.add(newError(param, "Duplicate parameter name: " + paramName));
                     }
-                    JmmNode paramTypeNode = param.getObject("typeNode", JmmNode.class);
+                    JmmNode paramTypeNode = param.getChildren(TYPE).getFirst();
                     JmmType paramType = typeUtils.convertType(paramTypeNode);
                     return new Symbol(paramType, paramName);
                 })
@@ -207,8 +215,14 @@ public class JmmSymbolTableBuilder {
                     if(!seenNames.add(varName)) {
                         reports.add(newError(varDecl, "Duplicate local variable name: " + varName));
                     }
-                    JmmNode varTypeNode = varDecl.getObject("typeNode", JmmNode.class);
+                    JmmNode varTypeNode = varDecl.getChildren(TYPE).getFirst();
                     JmmType varType = typeUtils.convertType(varTypeNode);
+                    
+                    // Check if local variable type is void
+                    if (varType.equals(JmmPrimitiveType.VOID)) {
+                        reports.add(newError(varDecl, "Local variable '" + varName + "' cannot have void type"));
+                    }
+                    
                     return new Symbol(varType, varName);
                 })
                 .toList();
