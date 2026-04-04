@@ -134,6 +134,7 @@ public class TypeUtils {
         return switch (expr.getKind()) {
             case INTEGER_LITERAL -> intType();
             case BINARY_EXPR -> getBinExprType(expr);
+            case RELATIONAL_EXPR, EQUALITY_EXPR, LOGICAL_AND_EXPR, LOGICAL_OR_EXPR -> JmmPrimitiveType.BOOLEAN;
             case VAR_REF_EXPR -> getVarExprType(expr);
             case BOOL_LITERAL -> JmmPrimitiveType.BOOLEAN;
             case ARRAY_ACCESS -> getArrayAccessType(expr);
@@ -406,4 +407,18 @@ public class TypeUtils {
     public void setCurrentMethod(MethodSymbol currentMethod) {
         this.currentMethod = currentMethod;
     }
+
+    public String resolveImport(String simpleName) {
+        for (String imp : symbolTable.getImports()) {
+            if (imp.equals(simpleName) || imp.endsWith("." + simpleName)) {
+                return imp;
+            }
+        }
+        return simpleName;
+    }
+
 }
+
+
+
+

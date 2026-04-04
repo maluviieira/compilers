@@ -29,7 +29,8 @@ public class JmmAnalysisImpl implements JmmAnalysis {
     private List<AnalysisPass> buildPasses(SymbolTable table) {
         return List.of(
                 new UndeclaredVariablePass(),
-                new TypeCheckingPass()
+                new pt.up.fe.comp2026.analysis.TypeCheckingPass(),
+                new StmtVisitor()
         );
     }
 
