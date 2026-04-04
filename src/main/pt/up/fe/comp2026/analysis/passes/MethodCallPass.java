@@ -41,6 +41,7 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         addVisit(JmmKind.METHOD_CALL_SINGLE_ARG, this::visitMethodCall);
         addVisit(JmmKind.METHOD_CALL_MULTI_ARGS, this::visitMethodCall);
         addVisit(JmmKind.IMPLICIT_METHOD_CALL_NO_ARGS, this::visitMethodCall);
+        addVisit(JmmKind.IMPLICIT_METHOD_CALL_SINGLE_ARG, this::visitMethodCall);
         addVisit(JmmKind.IMPLICIT_METHOD_CALL, this::visitMethodCall);
         addVisit(JmmKind.BINARY_EXPR, this::visitBinaryExpr);
         addVisit(JmmKind.UNARY_MINUS_EXPR, this::visitUnaryExpr);
@@ -287,26 +288,33 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         if (hasReceiver && children.size() > 0) {
             var receiver = children.get(0);
             if (isExpression(receiver)) {
-                try {
-                    var receiverType = typeUtils.getExprType(receiver, currentMethod);
-                    if (receiverType instanceof JmmClassType classType) {
-                        var classNameStr = receiverType.toString();
-                        var className = extractClassName(classNameStr);
-                        methodOpt = findMethodInClass(table, className, methodName, argTypes);
-                        if (methodOpt.isPresent() && methodOpt.get().isStatic()) {
-                            receiverClassName = className;
+                // First check if receiver is a class name (for static method calls like N.zero())
+                if (receiver.hasAttribute("name")) {
+                    var receiverName = receiver.get("name");
+                    if (receiverName != null) {
+                        // Check if this is a class name (not a variable)
+                        var staticMethodOpt = findStaticMethodInClass(table, receiverName, methodName, argTypes);
+                        if (staticMethodOpt.isPresent()) {
+                            methodOpt = staticMethodOpt;
+                            receiverClassName = receiverName;
+                        } else {
+                            // Try as instance method on a class (error case)
+                            methodOpt = findMethodInClass(table, receiverName, methodName, argTypes);
                         }
-                    }
-                } catch (Exception e) {
-                    if (receiver.hasAttribute("name")) {
-                        var receiverName = receiver.get("name");
-                        if (receiverName != null) {
-                            var staticMethodOpt = findStaticMethodInClass(table, receiverName, methodName, argTypes);
-                            if (staticMethodOpt.isPresent()) {
-                                methodOpt = staticMethodOpt;
-                                receiverClassName = receiverName;
-                            } else {
-                                methodOpt = findMethodInClass(table, receiverName, methodName, argTypes);
+                        // Only proceed with type resolution if we didn't find a method
+                        if (methodOpt.isEmpty()) {
+                            try {
+                                var receiverType = typeUtils.getExprType(receiver, currentMethod);
+                                if (receiverType instanceof JmmClassType classType) {
+                                    var classNameStr = receiverType.toString();
+                                    var className = extractClassName(classNameStr);
+                                    methodOpt = findMethodInClass(table, className, methodName, argTypes);
+                                    if (methodOpt.isPresent() && methodOpt.get().isStatic()) {
+                                        receiverClassName = className;
+                                    }
+                                }
+                            } catch (Exception e) {
+                                // If type resolution fails, we already checked for static methods
                             }
                         }
                     }

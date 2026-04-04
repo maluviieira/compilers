@@ -135,7 +135,7 @@ public class TypeUtils {
             }
             case NEW_OBJECT -> getNewObjectType(expr);
             case NEW_INT_ARRAY, NEW_INT_ARRAY_EMPTY, NEW_INT_ARRAY_WITH_INIT -> getNewArrayType(expr);
-            case METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS, IMPLICIT_METHOD_CALL_NO_ARGS, IMPLICIT_METHOD_CALL -> getMethodCallType(expr);
+            case METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS, IMPLICIT_METHOD_CALL_NO_ARGS, IMPLICIT_METHOD_CALL_SINGLE_ARG, IMPLICIT_METHOD_CALL -> getMethodCallType(expr);
             case ARRAY_LENGTH -> intType();
             case ARRAY_ACCESS -> intType();
             case STRING_LITERAL -> new JmmClassType("String", false, false);

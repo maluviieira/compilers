@@ -50,6 +50,17 @@ public class UndeclaredVariablePass extends AnalysisVisitor {
             return null;
         }
 
+        // Check if this VAR_REF_EXPR is a receiver of a method call (N.zero() case)
+        var parent = varRefExpr.getParent();
+        if (parent != null && isMethodCall(parent)) {
+            // Check if this is the first child (the receiver)
+            var children = parent.getChildren();
+            if (!children.isEmpty() && children.get(0) == varRefExpr) {
+                // This is a receiver, it could be a class name - don't report error
+                return null;
+            }
+        }
+
         // Not found - create error report
         var message = String.format("Variable '%s' does not exist.", varRefName);
         addReport(Report.newError(
@@ -61,6 +72,12 @@ public class UndeclaredVariablePass extends AnalysisVisitor {
         ));
 
         return null;
+    }
+    
+    private boolean isMethodCall(JmmNode node) {
+        return JmmKind.METHOD_CALL_NO_ARGS.check(node) ||
+               JmmKind.METHOD_CALL_SINGLE_ARG.check(node) ||
+               JmmKind.METHOD_CALL_MULTI_ARGS.check(node);
     }
 }
 

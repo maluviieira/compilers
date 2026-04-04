@@ -138,8 +138,9 @@ expr
     | obj=expr '.' name=ID '(' singleArg=expr ')' #MethodCallSingleArg
     | obj=expr '.' name=ID '(' first=expr ',' rest+=expr (',' rest+=expr)* ')' #MethodCallMultiArgs
     | obj=expr '.' name=ID                 #FieldAccess
-    | methodName=ID '(' ')'                #ImplicitMethodCallNoArgs
-    | methodName=ID '(' first=expr (',' rest+=expr)* ')' #ImplicitMethodCall
+     | methodName=ID '(' ')'                #ImplicitMethodCallNoArgs
+     | methodName=ID '(' singleArg=expr ')' #ImplicitMethodCallSingleArg
+     | methodName=ID '(' first=expr ',' rest+=expr (',' rest+=expr)* ')' #ImplicitMethodCall
 
     // Unário
     | op='!' inner=expr                     #NotExpr
