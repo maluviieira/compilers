@@ -141,7 +141,6 @@ public class TypeUtils {
             case FIELD_ACCESS -> getFieldAccessType(expr);
             case METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS -> getMethodCallType(expr);
             case NOT_EXPR -> JmmPrimitiveType.BOOLEAN;
-            case RELATIONAL_EXPR, EQUALITY_EXPR, LOGICAL_AND_EXPR, LOGICAL_OR_EXPR -> JmmPrimitiveType.BOOLEAN;
             case UNARY_PLUS_EXPR, UNARY_MINUS_EXPR -> intType();
             case PRE_INCREMENT_EXPR, PRE_DECREMENT_EXPR -> intType();
             case PARENTHESIS -> {
