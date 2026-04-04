@@ -152,6 +152,9 @@ public class TypeUtils {
                 String fqn = resolveClassName(className);
                 yield JmmClassType.ofInstance(fqn, isImported(className));
             }
+            case NEW_INT_ARRAY -> JmmArrayType.of(intType());
+            case NEW_INT_ARRAY_EMPTY -> JmmArrayType.of(intType());
+            case NEW_INT_ARRAY_WITH_INIT -> JmmArrayType.of(intType());
             default ->
                     throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
         };

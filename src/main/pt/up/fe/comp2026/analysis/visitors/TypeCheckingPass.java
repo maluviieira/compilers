@@ -35,6 +35,7 @@ public class TypeCheckingPass extends AnalysisVisitor {
         addVisit(UNARY_MINUS_EXPR, this::visitUnaryExpr);
         addVisit(PRE_INCREMENT_EXPR, this::visitUnaryExpr);
         addVisit(PRE_DECREMENT_EXPR, this::visitUnaryExpr);
+        addVisit(NEW_INT_ARRAY_WITH_INIT, this::visitArrayInitializer);
     }
 
     @Override
@@ -185,6 +186,34 @@ public class TypeCheckingPass extends AnalysisVisitor {
             // If we can't determine the type, we skip the check
         }
 
+        return null;
+    }
+
+    private Void visitArrayInitializer(JmmNode node, SymbolTable table) {
+        List<JmmNode> elements = node.getChildren(EXPR);
+        
+        // validate each element is int
+        for (JmmNode element : elements) {
+            try {
+                JmmType elementType = typeUtils.getExprType(element);
+
+                if (!elementType.equals(JmmPrimitiveType.INT)) {
+                    var message = String.format(
+                        "Array initializer element has type %s, expected int", 
+                        elementType);
+                    addReport(Report.newError(
+                        Stage.SEMANTIC,
+                        NodeUtils.getLine(element),
+                        NodeUtils.getColumn(element),
+                        message,
+                        null
+                    ));
+                }
+            } catch (Exception e) {
+                // if we can't determine the type, skip the check
+            }
+        }
+        
         return null;
     }
 }
