@@ -144,6 +144,11 @@ public class JmmSymbolTable extends AJmmSymbolTable {
     public Optional<SymbolTable> getImportedSymbolTable(String className) {
 
         if (!this.imports.contains(className)) {
+            // Try implicit import first
+            var implicitOpt = this.importer.tryImplicitImport(className);
+            if (implicitOpt.isPresent()) {
+                return implicitOpt;
+            }
             //then it is already fully qualified name and it is imported
             return this.importer.getSymbolTableOf(className);
         }

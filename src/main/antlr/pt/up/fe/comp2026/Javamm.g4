@@ -6,6 +6,7 @@ grammar Javamm;
 
 CLASS : 'class' ;
 INT : 'int' ;
+BOOLEAN : 'boolean' ;
 STATIC : 'static' ;
 RETURN : 'return' ;
 PACKAGE: 'package';
@@ -14,18 +15,19 @@ PUBLIC: 'public';
 PRIVATE: 'private';
 PROTECTED: 'protected';
 EXTENDS: 'extends';
-BOOLEAN: 'boolean';
-TRUE: 'true';
-FALSE: 'false';
-VOID: 'void';
-THIS: 'this';
-LENGTH: 'length';
-IF     : 'if' ;
-ELSE   : 'else' ;
-WHILE  : 'while' ;
+VOID: 'void' ;
+THIS: 'this' ;
+NEW: 'new' ;
+TRUE: 'true' ;
+FALSE: 'false' ;
+IF: 'if' ;
+ELSE: 'else' ;
+WHILE: 'while' ;
 FOR : 'for' ;
+LENGTH: 'length' ;
 
 INTEGER : '0' | [1-9][0-9]* ;
+STRING : '"' (~('"' | '\\') | '\\' .)* '"' ;
 ID : [a-zA-Z_$][a-zA-Z0-9_$]* ;
 
 WS : [ \t\n\r\f]+ -> skip ;
@@ -93,15 +95,14 @@ parameterList
 
 stmt
     : '{' (stmt)* '}'                                            #CompoundStmt
-    | 'if' '(' condition=expr ')' then=stmt 'else' elseStmt=stmt #IfStmt
-    | 'while' '(' condition=expr ')' body=stmt                   #WhileStmt
+    | IF '(' condition=expr ')' then=stmt ELSE elseStmt=stmt     #IfStmt
+    | WHILE '(' condition=expr ')' body=stmt                     #WhileStmt
     | var=ID '=' value=expr ';'                                  #AssignStmt
     | arr=expr '[' idx=expr ']' '=' val=expr ';'                 #ArrayAssignStmt
-    | expr ';'                                                   #ExprStmt // Permite chamadas de métodos isoladas
+    | expr ';'                                                   #ExprStmt
     | RETURN (expr)? ';'                                         #ReturnStmt
-    |  FOR '(' forInit? ';' expr? ';' forUpdate? ')' body=stmt  #ForStmt
+    | FOR '(' forInit? ';' expr? ';' forUpdate? ')' body=stmt    #ForStmt
     ;
-
 
 forInit
     : type name=ID '=' value=expr  // int i = 0
@@ -116,41 +117,45 @@ forUpdate
 expr
     // Terminais e Parêntesis (Maior Precedência)
     : value=INTEGER                         #IntegerLiteral
+    | value=STRING                          #StringLiteral
     | TRUE                                  #BoolLiteral
     | FALSE                                 #BoolLiteral
-    | THIS                                  #ThisLiteral
+    | THIS                                  #ThisExpr
     | name=ID                               #VarRefExpr
     | '(' inner=expr ')'                    #Parenthesis
 
     // Instanciação
-    | 'new' INT '[' size=expr ']'           #NewIntArray
-    | 'new' INT '[' ']' '{' '}'             #NewIntArrayEmpty
-    | 'new' INT '[' ']' '{' elements+=expr (',' elements+=expr)* '}'  #NewIntArrayWithInit
-    | 'new' name=ID '(' ')'                 #NewObject
+    | NEW INT '[' size=expr ']'             #NewIntArray
+    | NEW INT '[' ']' '{' '}'               #NewIntArrayEmpty
+    | NEW INT '[' ']' '{' elements+=expr (',' elements+=expr)* '}'  #NewIntArrayWithInit
+    | NEW name=ID '(' ')'                   #NewObject
+    | NEW name=ID '(' singleArg=expr ')'           #NewObjectWithSingleArg
+    | NEW name=ID '(' first=expr ',' rest+=expr (',' rest+=expr)* ')'           #NewObjectWithArgs
 
     // Acessos e Chamadas
     | obj=expr '[' index=expr ']'          #ArrayAccess
     | obj=expr '.' LENGTH                  #ArrayLength
-    | obj=expr '.' name=ID '(' ')' #MethodCallNoArgs
+    | obj=expr '.' name=ID '(' ')'         #MethodCallNoArgs
     | obj=expr '.' name=ID '(' singleArg=expr ')' #MethodCallSingleArg
     | obj=expr '.' name=ID '(' first=expr ',' rest+=expr (',' rest+=expr)* ')' #MethodCallMultiArgs
     | obj=expr '.' name=ID                 #FieldAccess
+     | methodName=ID '(' ')'                #ImplicitMethodCallNoArgs
+     | methodName=ID '(' singleArg=expr ')' #ImplicitMethodCallSingleArg
+     | methodName=ID '(' first=expr ',' rest+=expr (',' rest+=expr)* ')' #ImplicitMethodCall
 
     // Unário
-    | op='!' inner=expr                           #NotExpr
-    | op='++' inner=expr                          #PreIncrementExpr
-    | op='--' inner=expr                          #PreDecrementExpr
-    | op='+' inner=expr                           #UnaryPlusExpr
-    | op='-' inner=expr                           #UnaryMinusExpr
+    | op='!' inner=expr                     #NotExpr
+    | op='++' inner=expr                    #PreIncrementExpr
+    | op='--' inner=expr                    #PreDecrementExpr
+    | op='+' inner=expr                     #UnaryPlusExpr
+    | op='-' inner=expr                     #UnaryMinusExpr
 
     // Binários (Ordem de precedência: * / % + - < <= >= > == != && ||)
     | left=expr op=('*' | '/' | '%') right=expr         #BinaryExpr
     | left=expr op=('+' | '-') right=expr               #BinaryExpr
     | left=expr op=('<' | '<=' | '>' | '>=') right=expr #RelationalExpr
-    | left=expr op=('==' | '!=') right=expr           #EqualityExpr
-    | left=expr op='&&' right=expr                     #LogicalAndExpr
-    | left=expr op='||' right=expr                     #LogicalOrExpr
+    | left=expr op=('==' | '!=') right=expr             #EqualityExpr
+    | left=expr op='&&' right=expr                      #LogicalAndExpr
+    | left=expr op='||' right=expr                      #LogicalOrExpr
     ;
-
-
 

@@ -8,8 +8,9 @@ import pt.up.fe.comp.jmm.parser.JmmParserResult;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.ReportType;
 import pt.up.fe.comp.jmm.report.Stage;
-import pt.up.fe.comp2026.analysis.visitors.*;
 import pt.up.fe.comp2026.symboltable.JmmSymbolTableBuilder;
+import pt.up.fe.comp2026.analysis.passes.MethodCallPass;
+import pt.up.fe.comp2026.analysis.visitors.*;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,8 +30,9 @@ public class JmmAnalysisImpl implements JmmAnalysis {
     private List<AnalysisPass> buildPasses(SymbolTable table) {
         return List.of(
                 new UndeclaredVariablePass(),
-                new pt.up.fe.comp2026.analysis.TypeCheckingPass(),
-                new StmtVisitor()
+                new TypeCheckingPass(),
+                new StmtVisitor(),
+                new MethodCallPass()
         );
     }
 
@@ -55,6 +57,10 @@ public class JmmAnalysisImpl implements JmmAnalysis {
         var rootNode = semanticsResult.getRootNode();
 
         var reports = new ArrayList<Report>();
+        
+        // Include existing reports from symbol table building (both errors and warnings)
+        reports.addAll(semanticsResult.getReports(ReportType.ERROR));
+        reports.addAll(semanticsResult.getReports(ReportType.WARNING));
 
         // This is a simple implementation that assumes all passes are implemented as visitors, each one making a full visit of the AST.
         // There are other implementations that reduce the number of full AST visits, this is not required for the work, but a nice challenge if you want to try.

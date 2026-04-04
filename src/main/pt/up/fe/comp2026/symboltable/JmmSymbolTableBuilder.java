@@ -82,23 +82,29 @@ public class JmmSymbolTableBuilder {
 
         // IMPORTS - process first so we can resolve types
         var importNodes = root.getChildren(IMPORT_DECL);
+        List<String> importNodesByName = new ArrayList<>();
+        
         for (var node : importNodes) {
             List<String> importPathList = node.getObjectAsList("name", String.class);
             String fullImport = String.join(".", importPathList);
 
+            // Skip empty imports
+            if (fullImport.isEmpty()) {
+                continue;
+            }
+
             // only add if not already present (de-duplicate)
             if (!this.imports.contains(fullImport)) {
                 this.imports.add(fullImport);
+                importNodesByName.add(fullImport);
             }
-        }
-
-        for (String fullImport : imports){
+            
+            // Validate that the import exists
             boolean exists = importer.inClassPath(fullImport);
             boolean isImplicit = importer.isImplicitImport(fullImport);
             if (!exists && !isImplicit) {
-                reports.add(newError(root, "Import '" + fullImport + "' not found in classpath"));
+                reports.add(newError(node, "Import '" + fullImport + "' not found"));
             }
-
         }
 
         // Resolve super class first so we can pass it to TypeUtils
@@ -111,7 +117,7 @@ public class JmmSymbolTableBuilder {
             }
             
             // resolve the parent class name - need a temporary TypeUtils without super info
-            TypeUtils tempTypeUtils = new TypeUtils(fullyQualifiedName, null, this.imports, this.importer);
+            TypeUtils tempTypeUtils = new TypeUtils(this.imports, this.importer, fullyQualifiedName);
             superFqn = tempTypeUtils.resolveClassName(parentName);
             
             // check if the super class can be resolved
@@ -124,8 +130,8 @@ public class JmmSymbolTableBuilder {
             }
         }
 
-        // Create TypeUtils with super class info
-        TypeUtils typeUtils = new TypeUtils(fullyQualifiedName, superFqn, this.imports, this.importer);
+        // Create TypeUtils with imports
+        TypeUtils typeUtils = new TypeUtils(this.imports, this.importer, fullyQualifiedName);
 
         // FIELDS - process after imports so we can resolve type names
         // 1. get all var_decl children of the class declaration (can be direct children or inside classBody nodes)

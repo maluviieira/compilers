@@ -1,13 +1,14 @@
-package pt.up.fe.comp2026.analysis;
+package pt.up.fe.comp2026.analysis.visitors;
 
 import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
-import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmArrayType;
+import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmClassType;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
+import pt.up.fe.comp2026.analysis.AnalysisVisitor;
 import pt.up.fe.comp2026.ast.NodeUtils;
 import pt.up.fe.comp2026.ast.TypeUtils;
 
@@ -17,11 +18,13 @@ import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
 
 /**
  * Type checking pass to verify type compatibility in assignments and operations.
+ * Uses the current TypeUtils API (from calls branch).
  */
 public class TypeCheckingPass extends AnalysisVisitor {
 
     private TypeUtils typeUtils;
     private MethodSymbol currentMethod;
+    private JmmNode currentMethodNode;
 
     @Override
     protected void buildVisitor() {
@@ -54,7 +57,20 @@ public class TypeCheckingPass extends AnalysisVisitor {
         // Set current method for context
         var signature = typeUtils.getMethodDeclSignature(method);
         currentMethod = table.getMethod(signature).orElse(null);
-        typeUtils.setCurrentMethod(currentMethod);
+        currentMethodNode = method;
+        
+        // Check that non-void methods have a return statement on all paths
+        if (currentMethod != null && !currentMethod.returnType().equals(JmmPrimitiveType.VOID)) {
+            if (!hasReturnOnAllPaths(method)) {
+                addReport(Report.newError(
+                    Stage.SEMANTIC,
+                    NodeUtils.getLine(method),
+                    NodeUtils.getColumn(method),
+                    "Method '" + currentMethod.name() + "' must return a value on all code paths",
+                    null
+                ));
+            }
+        }
         
         // Continue visiting children
         return null;
@@ -101,10 +117,10 @@ public class TypeCheckingPass extends AnalysisVisitor {
 
         // Get the type of the expression being assigned
         try {
-            JmmType exprType = typeUtils.getExprType(valueExpr);
+            JmmType exprType = typeUtils.getExprType(valueExpr, currentMethodNode);
 
             // Check if types are compatible
-            if (!typeUtils.areTypesCompatible(varType, exprType)) {
+            if (!areTypesCompatible(varType, exprType)) {
                 var message = String.format("Type mismatch in assignment: cannot assign %s to %s", 
                     exprType, varType);
                 addReport(Report.newError(
@@ -133,9 +149,9 @@ public class TypeCheckingPass extends AnalysisVisitor {
             JmmNode indexExpr = children.get(1);
             
             try {
-                JmmType arrayType = typeUtils.getExprType(arrayExpr);
+                JmmType arrayType = typeUtils.getExprType(arrayExpr, currentMethodNode);
 
-                if (!(arrayType instanceof JmmArrayType)) {
+                if (!arrayType.isArray()) {
                     var message = String.format(
                         "Cannot access array index on non-array type: %s", 
                         arrayType);
@@ -152,7 +168,7 @@ public class TypeCheckingPass extends AnalysisVisitor {
             }
             
             try {
-                JmmType indexType = typeUtils.getExprType(indexExpr);
+                JmmType indexType = typeUtils.getExprType(indexExpr, currentMethodNode);
 
                 if (!indexType.equals(JmmPrimitiveType.INT)) {
                     var message = String.format(
@@ -177,13 +193,13 @@ public class TypeCheckingPass extends AnalysisVisitor {
             JmmNode valueExpr = children.get(2);
             
             try {
-                JmmType arrayType = typeUtils.getExprType(arrayExpr);
+                JmmType arrayType = typeUtils.getExprType(arrayExpr, currentMethodNode);
                 
-                if (arrayType instanceof JmmArrayType) {
-                    JmmType elementType = ((JmmArrayType) arrayType).itemType();
-                    JmmType valueType = typeUtils.getExprType(valueExpr);
+                if (arrayType.isArray()) {
+                    JmmType elementType = arrayType.asArray().itemType();
+                    JmmType valueType = typeUtils.getExprType(valueExpr, currentMethodNode);
                     
-                    if (!typeUtils.areTypesCompatible(elementType, valueType)) {
+                    if (!areTypesCompatible(elementType, valueType)) {
                         var message = String.format(
                             "Type mismatch in array assignment: cannot assign %s to array element type %s", 
                             valueType, elementType);
@@ -234,9 +250,9 @@ public class TypeCheckingPass extends AnalysisVisitor {
             JmmNode returnExpr = children.get(0);
             
             try {
-                JmmType exprType = typeUtils.getExprType(returnExpr);
+                JmmType exprType = typeUtils.getExprType(returnExpr, currentMethodNode);
                 
-                if (!typeUtils.areTypesCompatible(returnType, exprType)) {
+                if (!areTypesCompatible(returnType, exprType)) {
                     var message = String.format(
                         "Type mismatch in return: cannot return %s when method returns %s", 
                         exprType, returnType);
@@ -274,11 +290,11 @@ public class TypeCheckingPass extends AnalysisVisitor {
         JmmNode right = children.get(1);
 
         try {
-            JmmType leftType = typeUtils.getExprType(left);
-            JmmType rightType = typeUtils.getExprType(right);
+            JmmType leftType = typeUtils.getExprType(left, currentMethodNode);
+            JmmType rightType = typeUtils.getExprType(right, currentMethodNode);
 
             // Check if operands are compatible for this operator
-            if (!typeUtils.areBinaryOperandsCompatible(operator, leftType, rightType)) {
+            if (!areBinaryOperandsCompatible(operator, leftType, rightType)) {
                 var message = String.format(
                     "Incompatible operands for operation '%s': %s and %s", 
                     operator, leftType, rightType);
@@ -307,10 +323,10 @@ public class TypeCheckingPass extends AnalysisVisitor {
         }
 
         try {
-            JmmType innerType = typeUtils.getExprType(inner);
+            JmmType innerType = typeUtils.getExprType(inner, currentMethodNode);
 
             // Unary +, -, ++, -- require int operand
-            if (!typeUtils.areTypesCompatible(JmmPrimitiveType.INT, innerType)) {
+            if (!areTypesCompatible(JmmPrimitiveType.INT, innerType)) {
                 var message = String.format(
                     "Incompatible operand for operation '%s': %s (expected int)", 
                     operator, innerType);
@@ -335,7 +351,7 @@ public class TypeCheckingPass extends AnalysisVisitor {
         // validate each element is int
         for (JmmNode element : elements) {
             try {
-                JmmType elementType = typeUtils.getExprType(element);
+                JmmType elementType = typeUtils.getExprType(element, currentMethodNode);
 
                 if (!elementType.equals(JmmPrimitiveType.INT)) {
                     var message = String.format(
@@ -362,10 +378,10 @@ public class TypeCheckingPass extends AnalysisVisitor {
         JmmNode arrayExpr = node.getChild(0);
         
         try {
-            JmmType arrayType = typeUtils.getExprType(arrayExpr);
+            JmmType arrayType = typeUtils.getExprType(arrayExpr, currentMethodNode);
             
             // check that the array is an array
-            if (!(arrayType instanceof JmmArrayType)) {
+            if (!arrayType.isArray()) {
                 var message = String.format(
                     "Cannot access array index on non-array type: %s", 
                     arrayType);
@@ -381,11 +397,11 @@ public class TypeCheckingPass extends AnalysisVisitor {
             // skip
         }
         
-        // fet the index expression (second child)
+        // get the index expression (second child)
         JmmNode indexExpr = node.getChild(1);
         
         try {
-            JmmType indexType = typeUtils.getExprType(indexExpr);
+            JmmType indexType = typeUtils.getExprType(indexExpr, currentMethodNode);
             
             // check that the index is int
             if (!indexType.equals(JmmPrimitiveType.INT)) {
@@ -412,10 +428,10 @@ public class TypeCheckingPass extends AnalysisVisitor {
         JmmNode objectExpr = node.getChild(0);
         
         try {
-            JmmType objectType = typeUtils.getExprType(objectExpr);
+            JmmType objectType = typeUtils.getExprType(objectExpr, currentMethodNode);
             
             // check that .length is only accessed on array types
-            if (!(objectType instanceof JmmArrayType)) {
+            if (!objectType.isArray()) {
                 var message = String.format(
                     "Cannot access length property on non-array type: %s", 
                     objectType);
@@ -439,7 +455,7 @@ public class TypeCheckingPass extends AnalysisVisitor {
         JmmNode sizeExpr = node.getChild(0);
         
         try {
-            JmmType sizeType = typeUtils.getExprType(sizeExpr);
+            JmmType sizeType = typeUtils.getExprType(sizeExpr, currentMethodNode);
 
             if (!sizeType.equals(JmmPrimitiveType.INT)) {
                 var message = String.format(
@@ -459,5 +475,109 @@ public class TypeCheckingPass extends AnalysisVisitor {
         
         return null;
     }
-}
 
+    /**
+     * Check if two types are compatible for assignment.
+     * targetType = sourceType is valid if they are:
+     * - The same type
+     * - Both compatible numeric types (not applicable here - we're strict)
+     */
+    private boolean areTypesCompatible(JmmType targetType, JmmType sourceType) {
+        return typeUtils.areTypesCompatible(targetType, sourceType);
+    }
+
+    /**
+     * Check if operands are compatible for a given operator.
+     */
+    private boolean areBinaryOperandsCompatible(String operator, JmmType leftType, JmmType rightType) {
+        if (leftType == null || rightType == null) {
+            return true; // Can't check
+        }
+        
+        return switch (operator) {
+            // Arithmetic operators require int operands
+            case "+", "-", "*", "/", "%" -> 
+                leftType.equals(JmmPrimitiveType.INT) && rightType.equals(JmmPrimitiveType.INT);
+            
+            // Comparison operators require int operands
+            case "<", ">", "<=", ">=" -> 
+                leftType.equals(JmmPrimitiveType.INT) && rightType.equals(JmmPrimitiveType.INT);
+            
+            // Logical operators require boolean operands
+            case "&&", "||" -> 
+                leftType.equals(JmmPrimitiveType.BOOLEAN) && rightType.equals(JmmPrimitiveType.BOOLEAN);
+            
+            // Equality operators work on same types
+            case "==", "!=" -> areTypesCompatible(leftType, rightType);
+            
+            default -> false;
+        };
+    }
+
+    /**
+     * Check if a method has a return statement on all code paths.
+     * Simple heuristic: if method body contains a return statement at the top level or 
+     * in all branches of if statements, we consider it safe.
+     */
+    private boolean hasReturnOnAllPaths(JmmNode methodNode) {
+        // Get the method body - children after the return type node
+        var children = methodNode.getChildren();
+        
+        // Find the first statement node (after method parameters and return type)
+        for (var child : children) {
+            if (child.getKind().toString().contains("STMT")) {
+                if (containsReturn(child)) {
+                    return true;
+                }
+            }
+        }
+        
+        return false;
+    }
+
+    /**
+     * Recursively check if a node contains a return statement on all paths.
+     */
+    private boolean containsReturn(JmmNode node) {
+        if (node == null) {
+            return false;
+        }
+        
+        var kind = node.getKind().toString();
+        
+        // Direct return statement
+        if (kind.equals("RETURN_STMT")) {
+            return true;
+        }
+        
+        // If we have an if-else, both branches must have returns
+        if (kind.contains("IF")) {
+            var children = node.getChildren();
+            if (children.size() >= 2) {
+                // Check if statement (children.get(0) is condition, children.get(1) is then block)
+                boolean thenHasReturn = containsReturn(children.get(1));
+                
+                // Check else block if it exists (children.get(2))
+                if (children.size() >= 3) {
+                    boolean elseHasReturn = containsReturn(children.get(2));
+                    return thenHasReturn && elseHasReturn;
+                }
+                
+                // No else - only one path has return
+                return false;
+            }
+        }
+        
+        // For blocks or other statement containers, check all children
+        if (kind.contains("BODY") || kind.equals("STMT_LIST")) {
+            var children = node.getChildren();
+            for (var child : children) {
+                if (containsReturn(child)) {
+                    return true;
+                }
+            }
+        }
+        
+        return false;
+    }
+}
