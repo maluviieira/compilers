@@ -31,7 +31,10 @@ public class StmtVisitor extends AnalysisVisitor {
         typeUtils = TypeUtils.with(table);
         var signature = typeUtils.getMethodDeclSignature(method);
         var currentMethodOpt = table.getMethod(signature);
-        currentMethodOpt.ifPresent(methodSymbol -> typeUtils.setCurrentMethod(methodSymbol));
+        currentMethodOpt.ifPresent(methodSymbol -> {
+            typeUtils.setCurrentMethod(methodSymbol);
+            this.currentMethod = methodSymbol;
+        });
 
         return null;
     }
