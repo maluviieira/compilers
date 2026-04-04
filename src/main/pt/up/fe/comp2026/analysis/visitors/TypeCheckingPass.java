@@ -470,31 +470,7 @@ public class TypeCheckingPass extends AnalysisVisitor {
      * - Both compatible numeric types (not applicable here - we're strict)
      */
     private boolean areTypesCompatible(JmmType targetType, JmmType sourceType) {
-        if (targetType == null || sourceType == null) {
-            return true; // Can't check, allow it
-        }
-        
-        // Exact match
-        if (targetType.equals(sourceType)) {
-            return true;
-        }
-        
-        // If both are class types, compare their fully qualified names
-        if (targetType instanceof JmmClassType targetClass && sourceType instanceof JmmClassType sourceClass) {
-            var targetFqn = targetClass.fullyQualifiedName();
-            var sourceFqn = sourceClass.fullyQualifiedName();
-            if (targetFqn.equals(sourceFqn)) {
-                return true;
-            }
-        }
-        
-        // If both are arrays, check if base types match
-        if (targetType.isArray() && sourceType.isArray()) {
-            // Both are arrays - recursively check item types
-            return areTypesCompatible(targetType.asArray().itemType(), sourceType.asArray().itemType());
-        }
-        
-        return false;
+        return typeUtils.areTypesCompatible(targetType, sourceType);
     }
 
     /**

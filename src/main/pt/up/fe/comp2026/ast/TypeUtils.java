@@ -224,10 +224,9 @@ public class TypeUtils {
     }
 
     private JmmType getMethodCallType(JmmNode methodCall) {
-        var methodName = methodCall.get("methodName");
-        if (methodName == null) {
-            methodName = methodCall.get("name");
-        }
+        var methodNameOpt = methodCall.getOptional("methodName");
+        String methodName = methodNameOpt.isPresent() ? methodNameOpt.get() : methodCall.get("name");
+        
         var args = getMethodCallArgs(methodCall);
         var paramTypes = args.stream().map(this::getExprType).toList();
         
@@ -386,7 +385,8 @@ public class TypeUtils {
         }
         if (importer != null) {
             if (importer.isImplicitImport(className)) {
-                return className;
+                // Return fully qualified name for implicit imports (java.lang classes)
+                return "java.lang." + className;
             }
         }
         return className;
@@ -409,6 +409,10 @@ public class TypeUtils {
                     return true;
                 }
             }
+        }
+        // Check if it's a java.lang class (implicitly imported)
+        if (fqn.startsWith("java.lang.")) {
+            return true;
         }
         return false;
     }
