@@ -49,6 +49,7 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         addVisit(JmmKind.PRE_INCREMENT_EXPR, this::visitUnaryExpr);
         addVisit(JmmKind.PRE_DECREMENT_EXPR, this::visitUnaryExpr);
         addVisit(JmmKind.NEW_OBJECT, this::visitNewObject);
+        addVisit(JmmKind.NEW_OBJECT_WITH_SINGLE_ARG, this::visitNewObjectWithArgs);
         addVisit(JmmKind.NEW_OBJECT_WITH_ARGS, this::visitNewObjectWithArgs);
         addVisit(JmmKind.IMPORT_DECL, this::visitImport);
         addVisit(JmmKind.ASSIGN_STMT, this::visitAssignStmt);

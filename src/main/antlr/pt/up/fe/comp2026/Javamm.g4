@@ -129,7 +129,8 @@ expr
     | NEW INT '[' ']' '{' '}'               #NewIntArrayEmpty
     | NEW INT '[' ']' '{' elements+=expr (',' elements+=expr)* '}'  #NewIntArrayWithInit
     | NEW name=ID '(' ')'                   #NewObject
-    | NEW name=ID '(' first=expr (',' rest+=expr)* ')'           #NewObjectWithArgs
+    | NEW name=ID '(' singleArg=expr ')'           #NewObjectWithSingleArg
+    | NEW name=ID '(' first=expr ',' rest+=expr (',' rest+=expr)* ')'           #NewObjectWithArgs
 
     // Acessos e Chamadas
     | obj=expr '[' index=expr ']'          #ArrayAccess
