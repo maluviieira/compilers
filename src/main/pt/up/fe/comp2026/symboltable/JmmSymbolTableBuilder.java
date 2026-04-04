@@ -110,7 +110,7 @@ public class JmmSymbolTableBuilder {
         }
 
         // 2. map those nodes to symbol objects
-        TypeUtils typeUtils = new TypeUtils(this.imports);
+        TypeUtils typeUtils = new TypeUtils(this.imports, this.importer, fullyQualifiedName);
         for (var node : fieldNodes) {
             String name = node.get("name");
             JmmNode typeNode = node.getChild(0);

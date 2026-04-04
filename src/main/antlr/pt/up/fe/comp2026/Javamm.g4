@@ -12,6 +12,8 @@ RETURN : 'return' ;
 PACKAGE: 'package';
 IMPORT: 'import';
 PUBLIC: 'public';
+PRIVATE: 'private';
+PROTECTED: 'protected';
 EXTENDS: 'extends';
 VOID: 'void' ;
 THIS: 'this' ;
@@ -22,8 +24,6 @@ IF: 'if' ;
 ELSE: 'else' ;
 WHILE: 'while' ;
 LENGTH: 'length' ;
-PRIVATE: 'private';
-PROTECTED: 'protected';
 
 INTEGER : '0' | [1-9][0-9]* ;
 STRING : '"' (~('"' | '\\') | '\\' .)* '"' ;
@@ -95,27 +95,39 @@ paramList
     ;
 
 stmt
-    : IF '(' expr ')' stmt (ELSE stmt)?                     #IfStmt
+    : '{' stmt* '}'                                             #CompoundStmt
+    | IF '(' expr ')' stmt (ELSE stmt)?                     #IfStmt
     | WHILE '(' expr ')' stmt                               #WhileStmt
     | var=ID '=' expr ';'                                    #AssignStmt
+    | arr=expr '[' idx=expr ']' '=' val=expr ';'                 #ArrayAssignStmt
+    | expr ';'                                               #ExprStmt
     | RETURN expr ';'                                        #ReturnStmt
     | RETURN ';'                                             #ReturnVoidStmt
-    | expr ';'                                               #ExprStmt
     ;
 
 expr
     : '!' expr                                              #NotExpr
-    | methodName=ID '(' (expr (',' expr)*)? ')' #ImplicitMethodCall
-    | expr '.' methodName=ID '(' (expr (',' expr)*)? ')' #MethodCall
-    | expr '.' LENGTH                                       #LengthExpr
+    | '++' expr                                              #PreIncrementExpr
+    | '--' expr                                              #PreDecrementExpr
+    | '+' expr                                              #UnaryPlusExpr
+    | '-' expr                                              #UnaryMinusExpr
+
     | NEW name=ID '(' ')'                                  #NewObject
     | NEW name=ID '(' expr (',' expr)* ')'                 #NewObjectWithArgs
     | NEW INT '[' expr ']'                                 #NewArray
-    | expr op=('*'|'/') expr                               #BinaryExpr
+
+    | methodName=ID '(' (expr (',' expr)*)? ')' #ImplicitMethodCall
+    | expr '.' methodName=ID '(' (expr (',' expr)*)? ')' #MethodCall
+
+    | expr '.' LENGTH                                       #LengthExpr
+    | expr '[' index=expr ']'                              #ArrayAccess
+
+    | expr op=('*'|'/'|'%') expr                               #BinaryExpr
     | expr op=('+'|'-') expr                               #BinaryExpr
     | expr op=('<'|'>'|'<='|'>=') expr                   #BinaryExpr
     | expr op=('&&'|'||') expr                             #BinaryExpr
     | expr op=('=='|'!=') expr                             #BinaryExpr
+
     | INTEGER                                               #IntegerLiteral
     | STRING                                                #StringLiteral
     | name=ID                                               #VarRefExpr
@@ -124,6 +136,3 @@ expr
     | FALSE                                                 #BoolLiteral
     | '(' expr ')'                                          #Parenthesis
     ;
-
-
-

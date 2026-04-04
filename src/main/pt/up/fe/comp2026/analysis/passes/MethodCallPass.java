@@ -40,9 +40,14 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         addVisit(JmmKind.METHOD_CALL, this::visitMethodCall);
         addVisit(JmmKind.IMPLICIT_METHOD_CALL, this::visitMethodCall);
         addVisit(JmmKind.BINARY_EXPR, this::visitBinaryExpr);
+        addVisit(JmmKind.UNARY_MINUS_EXPR, this::visitUnaryExpr);
+        addVisit(JmmKind.UNARY_PLUS_EXPR, this::visitUnaryExpr);
+        addVisit(JmmKind.PRE_INCREMENT_EXPR, this::visitUnaryExpr);
+        addVisit(JmmKind.PRE_DECREMENT_EXPR, this::visitUnaryExpr);
         addVisit(JmmKind.NEW_OBJECT, this::visitNewObject);
         addVisit(JmmKind.NEW_OBJECT_WITH_ARGS, this::visitNewObjectWithArgs);
         addVisit(JmmKind.IMPORT_DECL, this::visitImport);
+        addVisit(JmmKind.ASSIGN_STMT, this::visitAssignStmt);
         setDefaultVisit(this::visitDefault);
     }
 
@@ -64,7 +69,7 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         var rightType = typeUtils.getExprType(children.get(1));
         
         switch (op) {
-            case "+", "-", "*", "/" -> {
+            case "+", "-", "*", "/", "%" -> {
                 if (!isIntType(leftType) || !isIntType(rightType)) {
                     addReport(createError(node, "Operator '" + op + "' requires int operands"));
                 }
@@ -95,6 +100,153 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
     
     private boolean isBoolType(JmmType type) {
         return type instanceof JmmPrimitiveType pt && pt == JmmPrimitiveType.BOOLEAN;
+    }
+
+    private Void visitUnaryExpr(JmmNode node, SymbolTable table) {
+        var children = node.getChildren();
+        if (children.isEmpty()) {
+            return null;
+        }
+        var innerType = typeUtils.getExprType(children.get(0));
+        
+        if (!isIntType(innerType)) {
+            addReport(createError(node, "Unary operator requires int operand"));
+        }
+        return null;
+    }
+
+    private Void visitAssignStmt(JmmNode node, SymbolTable table) {
+        var varName = node.get("var");
+        
+        JmmType varType = null;
+        
+        var field = table.getField(varName);
+        if (field.isPresent()) {
+            varType = field.get().type();
+        }
+        
+        if (varType == null && currentMethod != null) {
+            var methodName = currentMethod.get("methodName");
+            var methods = table.getMethods(methodName);
+            if (!methods.isEmpty()) {
+                var methodSymbol = methods.get(0);
+                var localVar = methodSymbol.getLocalVariable(varName);
+                if (localVar.isPresent()) {
+                    varType = localVar.get().type();
+                }
+                
+                if (varType == null) {
+                    var param = methodSymbol.parameters().stream()
+                        .filter(p -> p.name().equals(varName))
+                        .findFirst();
+                    if (param.isPresent()) {
+                        varType = param.get().type();
+                    }
+                }
+            }
+        }
+        
+        if (varType == null) {
+            return null;
+        }
+        
+        var children = node.getChildren();
+        if (children.isEmpty()) {
+            return null;
+        }
+        
+        var rhs = children.get(0);
+        JmmType rhsType;
+        try {
+            rhsType = typeUtils.getExprType(rhs, currentMethod);
+        } catch (Exception e) {
+            return null;
+        }
+        
+        if (!isAssignable(varType, rhsType, table)) {
+            addReport(createError(node, "Type mismatch in assignment: cannot assign " + getTypeName(rhsType) + " to " + getTypeName(varType)));
+        }
+        
+        return null;
+    }
+    
+    private boolean isAssignable(JmmType targetType, JmmType sourceType, SymbolTable table) {
+        if (targetType == null || sourceType == null) {
+            return true;
+        }
+        
+        if (targetType.equals(sourceType)) {
+            return true;
+        }
+        
+        if (isIntType(targetType) && isIntType(sourceType)) {
+            return true;
+        }
+        
+        if (isBoolType(targetType) && isBoolType(sourceType)) {
+            return true;
+        }
+        
+        if (targetType instanceof JmmClassType && sourceType instanceof JmmClassType) {
+            return checkClassAssignment(table, (JmmClassType) targetType, (JmmClassType) sourceType);
+        }
+        
+        return false;
+    }
+    
+    private boolean checkClassAssignment(SymbolTable table, JmmClassType target, JmmClassType source) {
+        if (source.isImported() || target.isImported()) {
+            return true;
+        }
+        
+        if (!(table instanceof JmmSymbolTable jmmTable)) {
+            return true;
+        }
+        
+        var targetName = target.name();
+        var sourceName = source.name();
+        
+        if (targetName.equals(sourceName)) {
+            return true;
+        }
+        
+        var parentTableOpt = jmmTable.getImportedSymbolTable(sourceName);
+        if (parentTableOpt.isEmpty()) {
+            return true;
+        }
+        
+        var parentTable = parentTableOpt.get();
+        while (parentTable != null) {
+            var parentName = parentTable.getClassName();
+            if (parentName.equals(targetName)) {
+                return true;
+            }
+            
+            if (parentTable instanceof JmmSymbolTable jmmParent) {
+                var superName = jmmParent.getSuperFullyQualifiedName();
+                if (superName != null) {
+                    var superTableOpt = jmmParent.getImportedSymbolTable(superName);
+                    if (superTableOpt.isPresent()) {
+                        parentTable = superTableOpt.get();
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
+        
+        return true;
+    }
+    
+    private String getTypeName(JmmType type) {
+        if (type == null) return "unknown";
+        if (type instanceof JmmPrimitiveType pt) {
+            return pt.toString();
+        }
+        if (type instanceof JmmClassType ct) {
+            return ct.name();
+        }
+        return type.toString();
     }
 
     private Void visitMethodCall(JmmNode node, SymbolTable table) {
@@ -282,10 +434,11 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
             return null;
         }
         
+        var importer = jmmTable.getImporter();
         var isImported = table.getImports().stream()
             .anyMatch(imp -> imp.endsWith("." + className) || imp.equals(className));
         
-        if (!isImported) {
+        if (!isImported && !importer.inClassPath(className) && !importer.isImplicitImport(className)) {
             addReport(createError(node, "Cannot instantiate unknown class '" + className + "'"));
             return null;
         }
@@ -299,11 +452,6 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         
         var parentTable = parentTableOpt.get();
         var constructors = parentTable.getMethods("<init>");
-        
-        if (constructors.isEmpty()) {
-            addReport(createError(node, "Class '" + className + "' has no default constructor"));
-            return null;
-        }
         
         boolean hasNoArgConstructor = constructors.stream()
             .anyMatch(c -> c.parameters().isEmpty());

@@ -1,0 +1,1 @@
+package test; class A { void foo() { int x; x = +1; } }

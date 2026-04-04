@@ -24,15 +24,28 @@ public class TypeUtils {
 
     private final JmmSymbolTable table;
     private final List<String> imports;
+    private final pt.up.fe.comp.jmm.analysis.table.reflection.Importer importer;
+    private final String className;
 
     public TypeUtils(SymbolTable table) {
         this.table = (JmmSymbolTable) table;
         this.imports = table.getImports();
+        this.importer = ((JmmSymbolTable) table).getImporter();
+        this.className = table.getClassName();
     }
 
-    public TypeUtils(List<String> imports) {
+    public TypeUtils(List<String> imports, pt.up.fe.comp.jmm.analysis.table.reflection.Importer importer) {
         this.table = null;
         this.imports = imports;
+        this.importer = importer;
+        this.className = null;
+    }
+
+    public TypeUtils(List<String> imports, pt.up.fe.comp.jmm.analysis.table.reflection.Importer importer, String className) {
+        this.table = null;
+        this.imports = imports;
+        this.importer = importer;
+        this.className = className;
     }
 
     public static TypeUtils with(SymbolTable table) {
@@ -47,13 +60,16 @@ public class TypeUtils {
         return JmmPrimitiveType.BOOLEAN;
     }
 
-    public static JmmType convertType(JmmNode typeNode) {
+    public JmmType convertType(JmmNode typeNode) {
         if (typeNode == null) {
             return intType();
         }
 
         if (INT_ARRAY_TYPE.check(typeNode)) {
-            var brackets = typeNode.getObjectAsList("brackets", String.class);
+            List<String> brackets = new ArrayList<>();
+            if (typeNode.hasAttribute("brackets")) {
+                brackets = typeNode.getObjectAsList("brackets", String.class);
+            }
             int dims = brackets.isEmpty() ? 1 : brackets.size();
             return new JmmArrayType(JmmPrimitiveType.INT, dims);
         }
@@ -72,12 +88,21 @@ public class TypeUtils {
 
         if (CLASS_TYPE.check(typeNode)) {
             var typeName = typeNode.get("name");
-            return new JmmClassType(typeName, false, false);
+            var fqn = resolveClassName(typeName);
+            boolean isImported = isImportedClass(typeName, fqn);
+            return new JmmClassType(fqn, isImported, false);
         }
 
         if (CLASS_ARRAY_TYPE.check(typeNode)) {
+            List<String> brackets = new ArrayList<>();
+            if (typeNode.hasAttribute("brackets")) {
+                brackets = typeNode.getObjectAsList("brackets", String.class);
+            }
+            int dims = brackets.isEmpty() ? 1 : brackets.size();
             var typeName = typeNode.get("name");
-            return new JmmArrayType(new JmmClassType(typeName, false, false), 1);
+            var fqn = resolveClassName(typeName);
+            boolean isImported = isImportedClass(typeName, fqn);
+            return new JmmArrayType(new JmmClassType(fqn, isImported, false), dims);
         }
 
         return JmmPrimitiveType.INT;
@@ -99,13 +124,20 @@ public class TypeUtils {
                 }
                 yield type;
             }
-            case THIS_EXPR -> new JmmClassType(table.getClassName(), false, false);
+            case THIS_EXPR -> {
+                var className = table != null ? table.getFullyQualifiedName() : null;
+                if (className == null) {
+                    className = table.getClassName();
+                }
+                yield new JmmClassType(className, false, false);
+            }
             case NEW_OBJECT -> getNewObjectType(expr);
             case NEW_ARRAY -> getNewArrayType(expr);
             case METHOD_CALL, IMPLICIT_METHOD_CALL -> getMethodCallType(expr);
             case LENGTH_EXPR -> intType();
             case STRING_LITERAL -> new JmmClassType("String", false, false);
             case NOT_EXPR -> boolType();
+            case UNARY_PLUS_EXPR, UNARY_MINUS_EXPR, PRE_INCREMENT_EXPR, PRE_DECREMENT_EXPR -> intType();
             case PARENTHESIS -> {
                 var children = expr.getChildren();
                 if (!children.isEmpty()) {
@@ -121,7 +153,7 @@ public class TypeUtils {
         String operator = binaryExpr.get("op");
 
         return switch (operator) {
-            case "+", "-", "*", "/" -> intType();
+            case "+", "-", "*", "/", "%" -> intType();
             case "&&", "||" -> boolType();
             case "<", ">", "<=", ">=" -> boolType();
             case "==", "!=" -> boolType();
@@ -300,6 +332,17 @@ public class TypeUtils {
     }
 
     public String resolveClassName(String className, boolean isImported) {
+        if (this.className != null) {
+            String simpleName = this.className.contains(".") 
+                ? this.className.substring(this.className.lastIndexOf(".") + 1)
+                : this.className;
+            if (className.equals(simpleName)) {
+                return this.className;
+            }
+        }
+        if (table != null && className.equals(table.getClassName())) {
+            return table.getFullyQualifiedName();
+        }
         if (imports != null) {
             for (var imp : imports) {
                 if (imp.endsWith("." + className)) {
@@ -314,7 +357,33 @@ public class TypeUtils {
                 }
             }
         }
+        if (importer != null) {
+            if (importer.isImplicitImport(className)) {
+                return className;
+            }
+        }
         return className;
+    }
+
+    private boolean isImportedClass(String simpleName, String fqn) {
+        if (fqn.equals(simpleName)) {
+            return false;
+        }
+        if (imports != null) {
+            for (var imp : imports) {
+                if (imp.endsWith("." + simpleName) || imp.equals(fqn)) {
+                    return true;
+                }
+            }
+        }
+        if (table != null) {
+            for (var imp : table.getImports()) {
+                if (imp.endsWith("." + simpleName) || imp.equals(fqn)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
 }
