@@ -57,6 +57,10 @@ public class JmmAnalysisImpl implements JmmAnalysis {
         var rootNode = semanticsResult.getRootNode();
 
         var reports = new ArrayList<Report>();
+        
+        // Include existing reports from symbol table building (both errors and warnings)
+        reports.addAll(semanticsResult.getReports(ReportType.ERROR));
+        reports.addAll(semanticsResult.getReports(ReportType.WARNING));
 
         // This is a simple implementation that assumes all passes are implemented as visitors, each one making a full visit of the AST.
         // There are other implementations that reduce the number of full AST visits, this is not required for the work, but a nice challenge if you want to try.

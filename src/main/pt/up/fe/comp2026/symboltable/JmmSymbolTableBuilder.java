@@ -82,23 +82,29 @@ public class JmmSymbolTableBuilder {
 
         // IMPORTS - process first so we can resolve types
         var importNodes = root.getChildren(IMPORT_DECL);
+        List<String> importNodesByName = new ArrayList<>();
+        
         for (var node : importNodes) {
             List<String> importPathList = node.getObjectAsList("name", String.class);
             String fullImport = String.join(".", importPathList);
 
+            // Skip empty imports
+            if (fullImport.isEmpty()) {
+                continue;
+            }
+
             // only add if not already present (de-duplicate)
             if (!this.imports.contains(fullImport)) {
                 this.imports.add(fullImport);
+                importNodesByName.add(fullImport);
             }
-        }
-
-        for (String fullImport : imports){
+            
+            // Validate that the import exists
             boolean exists = importer.inClassPath(fullImport);
             boolean isImplicit = importer.isImplicitImport(fullImport);
             if (!exists && !isImplicit) {
-                reports.add(newError(root, "Import '" + fullImport + "' not found in classpath"));
+                reports.add(newError(node, "Import '" + fullImport + "' not found"));
             }
-
         }
 
         // Resolve super class first so we can pass it to TypeUtils

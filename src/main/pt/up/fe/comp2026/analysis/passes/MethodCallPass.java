@@ -411,9 +411,9 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
     }
     
     private String getImportPath(JmmNode importNode) {
-        var pathOpt = importNode.getOptional("importPath");
+        var pathOpt = importNode.getOptional("name");
         if (pathOpt.isPresent()) {
-            var path = importNode.getObjectAsList("importPath", String.class);
+            var path = importNode.getObjectAsList("name", String.class);
             return String.join(".", path);
         }
         return "";
