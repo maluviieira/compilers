@@ -4,6 +4,7 @@ import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
+import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmClassType;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
@@ -476,6 +477,15 @@ public class TypeCheckingPass extends AnalysisVisitor {
         // Exact match
         if (targetType.equals(sourceType)) {
             return true;
+        }
+        
+        // If both are class types, compare their fully qualified names
+        if (targetType instanceof JmmClassType targetClass && sourceType instanceof JmmClassType sourceClass) {
+            var targetFqn = targetClass.fullyQualifiedName();
+            var sourceFqn = sourceClass.fullyQualifiedName();
+            if (targetFqn.equals(sourceFqn)) {
+                return true;
+            }
         }
         
         // If both are arrays, check if base types match

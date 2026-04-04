@@ -31,7 +31,7 @@ public class TypeUtils {
         this.table = (JmmSymbolTable) table;
         this.imports = table.getImports();
         this.importer = ((JmmSymbolTable) table).getImporter();
-        this.className = table.getClassName();
+        this.className = table.getFullyQualifiedName();
     }
 
     public TypeUtils(List<String> imports, pt.up.fe.comp.jmm.analysis.table.reflection.Importer importer) {
@@ -214,7 +214,9 @@ public class TypeUtils {
 
     private JmmType getNewObjectType(JmmNode newObject) {
         var className = newObject.get("name");
-        return new JmmClassType(className, false, false);
+        var fqn = resolveClassName(className);
+        var isImported = !fqn.equals(className);
+        return new JmmClassType(fqn, isImported, false);
     }
 
     private JmmType getNewArrayType(JmmNode newArray) {

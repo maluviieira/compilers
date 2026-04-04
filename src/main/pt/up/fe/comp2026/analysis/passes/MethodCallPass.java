@@ -198,14 +198,19 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
     }
     
     private boolean checkClassAssignment(SymbolTable table, JmmClassType target, JmmClassType source) {
-        if (source.isImported() || target.isImported()) {
-            return true;
-        }
-        
         if (!(table instanceof JmmSymbolTable jmmTable)) {
             return true;
         }
         
+        var targetFqn = target.fullyQualifiedName();
+        var sourceFqn = source.fullyQualifiedName();
+        
+        // If both are already fully qualified, compare directly
+        if (targetFqn.equals(sourceFqn)) {
+            return true;
+        }
+        
+        // If one is not fully qualified, try to resolve it
         var targetName = target.name();
         var sourceName = source.name();
         
@@ -213,6 +218,7 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
             return true;
         }
         
+        // Check if source is a subclass of target through inheritance
         var parentTableOpt = jmmTable.getImportedSymbolTable(sourceName);
         if (parentTableOpt.isEmpty()) {
             return true;
