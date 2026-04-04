@@ -124,6 +124,8 @@ expr
 
     // Instanciação
     | 'new' INT '[' size=expr ']'           #NewIntArray
+    | 'new' INT '[' ']' '{' '}'             #NewIntArrayEmpty
+    | 'new' INT '[' ']' '{' elements+=expr (',' elements+=expr)* '}'  #NewIntArrayWithInit
     | 'new' name=ID '(' ')'                 #NewObject
 
     // Acessos e Chamadas

@@ -1,0 +1,8 @@
+package pt.up.fe.comp.cp1.extensions.semantics.arrays.semanticanalysis;
+
+class VoidFieldTest {
+    void x;
+    
+    public static void main(String[] args) {
+    }
+}

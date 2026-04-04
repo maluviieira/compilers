@@ -141,6 +141,11 @@ public class JmmSymbolTableBuilder {
             JmmNode typeNode = node.getChild(0);
             JmmType type = typeUtils.convertType(typeNode);
 
+            // Check if field type is void
+            if (type.equals(JmmPrimitiveType.VOID)) {
+                reports.add(newError(node, "Field '" + name + "' cannot have void type"));
+            }
+
             this.fields.add(new Symbol(type, name));
         }
 
@@ -212,6 +217,12 @@ public class JmmSymbolTableBuilder {
                     }
                     JmmNode varTypeNode = varDecl.getChildren(TYPE).getFirst();
                     JmmType varType = typeUtils.convertType(varTypeNode);
+                    
+                    // Check if local variable type is void
+                    if (varType.equals(JmmPrimitiveType.VOID)) {
+                        reports.add(newError(varDecl, "Local variable '" + varName + "' cannot have void type"));
+                    }
+                    
                     return new Symbol(varType, varName);
                 })
                 .toList();

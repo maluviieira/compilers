@@ -1,0 +1,10 @@
+package pt.up.fe.comp.cp1.extensions.semantics.arrays.semanticanalysis;
+
+class VoidLocalVarTest {
+    public void method1() {
+        void x;
+    }
+    
+    public static void main(String[] args) {
+    }
+}

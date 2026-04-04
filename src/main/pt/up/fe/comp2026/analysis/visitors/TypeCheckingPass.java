@@ -4,6 +4,7 @@ import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
+import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmArrayType;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
@@ -26,6 +27,8 @@ public class TypeCheckingPass extends AnalysisVisitor {
     protected void buildVisitor() {
         addVisit(METHOD_DECL, this::visitMethodDecl);
         addVisit(ASSIGN_STMT, this::visitAssignStmt);
+        addVisit(ARRAY_ASSIGN_STMT, this::visitArrayAssignStmt);
+        addVisit(RETURN_STMT, this::visitReturnStmt);
         addVisit(BINARY_EXPR, this::visitBinaryExpr);
         addVisit(RELATIONAL_EXPR, this::visitBinaryExpr);
         addVisit(EQUALITY_EXPR, this::visitBinaryExpr);
@@ -35,6 +38,10 @@ public class TypeCheckingPass extends AnalysisVisitor {
         addVisit(UNARY_MINUS_EXPR, this::visitUnaryExpr);
         addVisit(PRE_INCREMENT_EXPR, this::visitUnaryExpr);
         addVisit(PRE_DECREMENT_EXPR, this::visitUnaryExpr);
+        addVisit(NEW_INT_ARRAY_WITH_INIT, this::visitArrayInitializer);
+        addVisit(ARRAY_ACCESS, this::visitArrayAccess);
+        addVisit(ARRAY_LENGTH, this::visitArrayLength);
+        addVisit(NEW_INT_ARRAY, this::visitNewIntArray);
     }
 
     @Override
@@ -115,6 +122,140 @@ public class TypeCheckingPass extends AnalysisVisitor {
         return null;
     }
 
+    private Void visitArrayAssignStmt(JmmNode node, SymbolTable table) {
+        // array assignment: arr[idx] = val
+        
+        // validate that arr is an array and idx is int (same as array access)
+        List<JmmNode> children = node.getChildren();
+        
+        if (children.size() >= 2) {
+            JmmNode arrayExpr = children.get(0);
+            JmmNode indexExpr = children.get(1);
+            
+            try {
+                JmmType arrayType = typeUtils.getExprType(arrayExpr);
+
+                if (!(arrayType instanceof JmmArrayType)) {
+                    var message = String.format(
+                        "Cannot access array index on non-array type: %s", 
+                        arrayType);
+                    addReport(Report.newError(
+                        Stage.SEMANTIC,
+                        NodeUtils.getLine(node),
+                        NodeUtils.getColumn(node),
+                        message,
+                        null
+                    ));
+                }
+            } catch (Exception e) {
+                // skip
+            }
+            
+            try {
+                JmmType indexType = typeUtils.getExprType(indexExpr);
+
+                if (!indexType.equals(JmmPrimitiveType.INT)) {
+                    var message = String.format(
+                        "Array index must be of type int, got %s", 
+                        indexType);
+                    addReport(Report.newError(
+                        Stage.SEMANTIC,
+                        NodeUtils.getLine(indexExpr),
+                        NodeUtils.getColumn(indexExpr),
+                        message,
+                        null
+                    ));
+                }
+            } catch (Exception e) {
+                // skip
+            }
+        }
+        
+        // also validate that the value being assigned is compatible with the array element type
+        if (children.size() >= 3) {
+            JmmNode arrayExpr = children.get(0);
+            JmmNode valueExpr = children.get(2);
+            
+            try {
+                JmmType arrayType = typeUtils.getExprType(arrayExpr);
+                
+                if (arrayType instanceof JmmArrayType) {
+                    JmmType elementType = ((JmmArrayType) arrayType).itemType();
+                    JmmType valueType = typeUtils.getExprType(valueExpr);
+                    
+                    if (!typeUtils.areTypesCompatible(elementType, valueType)) {
+                        var message = String.format(
+                            "Type mismatch in array assignment: cannot assign %s to array element type %s", 
+                            valueType, elementType);
+                        addReport(Report.newError(
+                            Stage.SEMANTIC,
+                            NodeUtils.getLine(valueExpr),
+                            NodeUtils.getColumn(valueExpr),
+                            message,
+                            null
+                        ));
+                    }
+                }
+            } catch (Exception e) {
+                // skip
+            }
+        }
+        
+        return null;
+    }
+
+    private Void visitReturnStmt(JmmNode node, SymbolTable table) {
+        // get the current method's return type
+        if (currentMethod == null) {
+            return null;
+        }
+        
+        JmmType returnType = currentMethod.returnType();
+        
+        // check if this return statement has an expression
+        List<JmmNode> children = node.getChildren();
+        
+        if (children.isEmpty()) {
+            // no return value - check that the method returns void
+            if (!returnType.equals(JmmPrimitiveType.VOID)) {
+                var message = String.format(
+                    "Missing return value: method returns %s, not void", 
+                    returnType);
+                addReport(Report.newError(
+                    Stage.SEMANTIC,
+                    NodeUtils.getLine(node),
+                    NodeUtils.getColumn(node),
+                    message,
+                    null
+                ));
+            }
+        } else {
+            // has a return value - check type compatibility
+            JmmNode returnExpr = children.get(0);
+            
+            try {
+                JmmType exprType = typeUtils.getExprType(returnExpr);
+                
+                if (!typeUtils.areTypesCompatible(returnType, exprType)) {
+                    var message = String.format(
+                        "Type mismatch in return: cannot return %s when method returns %s", 
+                        exprType, returnType);
+                    addReport(Report.newError(
+                        Stage.SEMANTIC,
+                        NodeUtils.getLine(returnExpr),
+                        NodeUtils.getColumn(returnExpr),
+                        message,
+                        null
+                    ));
+                }
+            } catch (Exception e) {
+                // skip
+            }
+        }
+        
+        return null;
+    }
+
     private Void visitBinaryExpr(JmmNode node, SymbolTable table) {
         String operator = node.get("op");
         
@@ -150,7 +291,7 @@ public class TypeCheckingPass extends AnalysisVisitor {
                 ));
             }
         } catch (Exception e) {
-            // If we can't determine the types, we skip the check
+            // skip
         }
 
         return null;
@@ -182,9 +323,140 @@ public class TypeCheckingPass extends AnalysisVisitor {
                 ));
             }
         } catch (Exception e) {
-            // If we can't determine the type, we skip the check
+            // skip
         }
 
+        return null;
+    }
+
+    private Void visitArrayInitializer(JmmNode node, SymbolTable table) {
+        List<JmmNode> elements = node.getChildren(EXPR);
+        
+        // validate each element is int
+        for (JmmNode element : elements) {
+            try {
+                JmmType elementType = typeUtils.getExprType(element);
+
+                if (!elementType.equals(JmmPrimitiveType.INT)) {
+                    var message = String.format(
+                        "Array initializer element has type %s, expected int", 
+                        elementType);
+                    addReport(Report.newError(
+                        Stage.SEMANTIC,
+                        NodeUtils.getLine(element),
+                        NodeUtils.getColumn(element),
+                        message,
+                        null
+                    ));
+                }
+            } catch (Exception e) {
+                // skip
+            }
+        }
+        
+        return null;
+    }
+
+    private Void visitArrayAccess(JmmNode node, SymbolTable table) {
+        // get the array being accessed (first child)
+        JmmNode arrayExpr = node.getChild(0);
+        
+        try {
+            JmmType arrayType = typeUtils.getExprType(arrayExpr);
+            
+            // check that the array is an array
+            if (!(arrayType instanceof JmmArrayType)) {
+                var message = String.format(
+                    "Cannot access array index on non-array type: %s", 
+                    arrayType);
+                addReport(Report.newError(
+                    Stage.SEMANTIC,
+                    NodeUtils.getLine(node),
+                    NodeUtils.getColumn(node),
+                    message,
+                    null
+                ));
+            }
+        } catch (Exception e) {
+            // skip
+        }
+        
+        // fet the index expression (second child)
+        JmmNode indexExpr = node.getChild(1);
+        
+        try {
+            JmmType indexType = typeUtils.getExprType(indexExpr);
+            
+            // check that the index is int
+            if (!indexType.equals(JmmPrimitiveType.INT)) {
+                var message = String.format(
+                    "Array index must be of type int, got %s", 
+                    indexType);
+                addReport(Report.newError(
+                    Stage.SEMANTIC,
+                    NodeUtils.getLine(indexExpr),
+                    NodeUtils.getColumn(indexExpr),
+                    message,
+                    null
+                ));
+            }
+        } catch (Exception e) {
+            // skip
+        }
+        
+        return null;
+    }
+
+    private Void visitArrayLength(JmmNode node, SymbolTable table) {
+        // get the object being accessed for .length
+        JmmNode objectExpr = node.getChild(0);
+        
+        try {
+            JmmType objectType = typeUtils.getExprType(objectExpr);
+            
+            // check that .length is only accessed on array types
+            if (!(objectType instanceof JmmArrayType)) {
+                var message = String.format(
+                    "Cannot access length property on non-array type: %s", 
+                    objectType);
+                addReport(Report.newError(
+                    Stage.SEMANTIC,
+                    NodeUtils.getLine(node),
+                    NodeUtils.getColumn(node),
+                    message,
+                    null
+                ));
+            }
+        } catch (Exception e) {
+            // skip
+        }
+        
+        return null;
+    }
+
+    private Void visitNewIntArray(JmmNode node, SymbolTable table) {
+        // get the size expression
+        JmmNode sizeExpr = node.getChild(0);
+        
+        try {
+            JmmType sizeType = typeUtils.getExprType(sizeExpr);
+
+            if (!sizeType.equals(JmmPrimitiveType.INT)) {
+                var message = String.format(
+                    "Array size must be of type int, got %s", 
+                    sizeType);
+                addReport(Report.newError(
+                    Stage.SEMANTIC,
+                    NodeUtils.getLine(sizeExpr),
+                    NodeUtils.getColumn(sizeExpr),
+                    message,
+                    null
+                ));
+            }
+        } catch (Exception e) {
+            // skip
+        }
+        
         return null;
     }
 }
