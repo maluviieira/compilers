@@ -59,6 +59,19 @@ public class TypeCheckingPass extends AnalysisVisitor {
         currentMethod = table.getMethod(signature).orElse(null);
         currentMethodNode = method;
         
+        // Check that non-void methods have a return statement on all paths
+        if (currentMethod != null && !currentMethod.returnType().equals(JmmPrimitiveType.VOID)) {
+            if (!hasReturnOnAllPaths(method)) {
+                addReport(Report.newError(
+                    Stage.SEMANTIC,
+                    NodeUtils.getLine(method),
+                    NodeUtils.getColumn(method),
+                    "Method '" + currentMethod.name() + "' must return a value on all code paths",
+                    null
+                ));
+            }
+        }
+        
         // Continue visiting children
         return null;
     }
@@ -499,5 +512,72 @@ public class TypeCheckingPass extends AnalysisVisitor {
             
             default -> false;
         };
+    }
+
+    /**
+     * Check if a method has a return statement on all code paths.
+     * Simple heuristic: if method body contains a return statement at the top level or 
+     * in all branches of if statements, we consider it safe.
+     */
+    private boolean hasReturnOnAllPaths(JmmNode methodNode) {
+        // Get the method body - children after the return type node
+        var children = methodNode.getChildren();
+        
+        // Find the first statement node (after method parameters and return type)
+        for (var child : children) {
+            if (child.getKind().toString().contains("STMT")) {
+                if (containsReturn(child)) {
+                    return true;
+                }
+            }
+        }
+        
+        return false;
+    }
+
+    /**
+     * Recursively check if a node contains a return statement on all paths.
+     */
+    private boolean containsReturn(JmmNode node) {
+        if (node == null) {
+            return false;
+        }
+        
+        var kind = node.getKind().toString();
+        
+        // Direct return statement
+        if (kind.equals("RETURN_STMT")) {
+            return true;
+        }
+        
+        // If we have an if-else, both branches must have returns
+        if (kind.contains("IF")) {
+            var children = node.getChildren();
+            if (children.size() >= 2) {
+                // Check if statement (children.get(0) is condition, children.get(1) is then block)
+                boolean thenHasReturn = containsReturn(children.get(1));
+                
+                // Check else block if it exists (children.get(2))
+                if (children.size() >= 3) {
+                    boolean elseHasReturn = containsReturn(children.get(2));
+                    return thenHasReturn && elseHasReturn;
+                }
+                
+                // No else - only one path has return
+                return false;
+            }
+        }
+        
+        // For blocks or other statement containers, check all children
+        if (kind.contains("BODY") || kind.equals("STMT_LIST")) {
+            var children = node.getChildren();
+            for (var child : children) {
+                if (containsReturn(child)) {
+                    return true;
+                }
+            }
+        }
+        
+        return false;
     }
 }
