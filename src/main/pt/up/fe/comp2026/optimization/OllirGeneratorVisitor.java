@@ -122,19 +122,37 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     private String visitReturn(JmmNode node, Void unused) {
 
         JmmType retType = currentMethod.returnType();
-        var expr = exprVisitor.visit(node.getChild(0));
-
-
+        var exprNode = node.getChild(0);
+        
         StringBuilder code = new StringBuilder();
-
-        code.append(expr.getComputation());
-        code.append("ret");
-        code.append(ollirTypes.toOllirType(retType));
-        code.append(SPACE);
-
-        code.append(expr.getCode());
-
-        code.append(END_STMT);
+        
+        // Check if returning a new object - needs special handling
+        if (exprNode.getKind().equals(NEW_OBJECT)) {
+            var className = exprNode.get("name");
+            var tempVar = ollirTypes.nextTemp();
+            var tempVarTyped = tempVar + ollirTypes.toOllirType(retType);
+            
+            // Create temp :=.Type new .ClassName;
+            code.append(tempVarTyped).append(SPACE).append(ASSIGN).append(ollirTypes.toOllirType(retType)).append(SPACE)
+                .append("new .").append(className).append(";").append(NL);
+            
+            // Create invokespecial(temp, "<init>").V;
+            code.append("invokespecial(").append(tempVarTyped).append(", \"<init>\" \"").append(className).append("\").V;").append(NL);
+            
+            // Create ret type temp;
+            code.append("ret").append(ollirTypes.toOllirType(retType)).append(SPACE).append(tempVarTyped).append(";").append(NL);
+        } else {
+            var expr = exprVisitor.visit(exprNode);
+            
+            code.append(expr.getComputation());
+            code.append("ret");
+            code.append(ollirTypes.toOllirType(retType));
+            code.append(SPACE);
+            
+            code.append(expr.getCode());
+            
+            code.append(END_STMT);
+        }
 
         return code.toString();
     }

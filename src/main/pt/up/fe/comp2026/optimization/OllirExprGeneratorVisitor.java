@@ -98,7 +98,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         JmmType type = types.getExprType(node);
         String ollirType = ollirTypes.toOllirType(type);
         
-        String code = "new(" + className + ")" + ollirType;
+        String code = "new ." + className + ollirType;
         
         return new OllirExprResult(code);
     }
