@@ -14,6 +14,7 @@ import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
 import pt.up.fe.specs.util.utilities.StringLines;
 
+import java.util.List;
 import java.util.stream.Collectors;
 
 import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
@@ -55,6 +56,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         addVisit(PROGRAM, this::visitProgram);
         addVisit(PACKAGE_DECL, this::visitPackageDecl);
+        addVisit(IMPORT_DECL, this::visitImportDecl);
         addVisit(CLASS_DECL, this::visitClass);
         addVisit(VAR_DECL, this::simpleVarDecl);
         addVisit(METHOD_PARAM, this::visitParam);
@@ -77,6 +79,11 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
     private String visitPackageDecl(JmmNode packageDecl, Void unused) {
         return "package " + String.join(".", packageDecl.getObjectAsList("path", String.class)) + ";\n";
+    }
+
+    private String visitImportDecl(JmmNode importDecl, Void unused) {
+        // IMPORT_DECL is not output to OLLIR, it's already processed by the symbol table
+        return "";
     }
 
 
@@ -150,12 +157,20 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         }
 
         // name
-        var name = ollirTypes.sanitizeId(node.get("name"));
+        var name = ollirTypes.sanitizeId(node.get("methodName"));
         code.append(name);
 
-        // params
-        // TODO: Hardcoded for a single parameter, needs to be expanded
-        var paramsCode = visit(node.getChild(1));
+        // params - collect all parameters (may be in a PARAMETER_LIST child or directly)
+        List<JmmNode> paramNodes;
+        var paramListChildren = node.getChildren(PARAMETER_LIST);
+        if (!paramListChildren.isEmpty()) {
+            paramNodes = paramListChildren.getFirst().getChildren(METHOD_PARAM);
+        } else {
+            paramNodes = node.getChildren(METHOD_PARAM);
+        }
+        var paramsCode = paramNodes.stream()
+                .map(this::visit)
+                .collect(Collectors.joining(", "));
         code.append("(" + paramsCode + ")");
 
         // type
@@ -184,18 +199,39 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         code.append(NL);
         code.append(table.getClassName());
+        
+        // Add extends clause
+        var superClass = table.getSuper() != null ? table.getSuper() : "Object";
+        code.append(" extends ");
+        code.append(superClass);
 
         code.append(L_BRACKET);
         code.append(NL);
         code.append(NL);
 
+        // Generate field declarations
+        for (var field : table.getFields()) {
+            code.append("   .field ");
+            code.append(ollirTypes.sanitizeId(field.name()));
+            code.append(ollirTypes.toOllirType(field.type()));
+            code.append(END_STMT);
+        }
+        
+        if (!table.getFields().isEmpty()) {
+            code.append(NL);
+        }
 
         code.append(buildConstructor());
         code.append(NL);
 
-        for (var child : node.getChildren(METHOD_DECL)) {
-            var result = visit(child);
-            code.append(result);
+        // Methods are inside the CLASS_BODY child
+        var classBody = node.getChild(0);
+        if (classBody != null) {
+            var methodNodes = classBody.getChildren(METHOD_DECL);
+            for (var child : methodNodes) {
+                var result = visit(child);
+                code.append(result);
+            }
         }
 
         code.append(R_BRACKET);
@@ -204,11 +240,12 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
     private String buildConstructor() {
+        var superClass = table.getSuper() != null ? table.getSuper() : "Object";
         return """
-                .construct %s().V {
-                    invokespecial(this, "<init>").V;
+                .construct "<init>"().V {
+                    invokespecial(this.%s, "<init>" "%s").V;
                 }
-                """.formatted(table.getClassName());
+                """.formatted(superClass, superClass);
     }
 
     private String visitProgram(JmmNode node, Void unused) {
