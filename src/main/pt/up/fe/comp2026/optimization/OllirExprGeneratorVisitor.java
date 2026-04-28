@@ -8,6 +8,7 @@ import pt.up.fe.comp.jmm.ast.AJmmVisitor;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp2026.ast.AccessType;
 import pt.up.fe.comp2026.ast.TypeUtils;
+import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
 
 import java.util.stream.Collectors;
 
@@ -40,6 +41,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         addVisit(VAR_REF_EXPR, this::visitVarRef);
         addVisit(BINARY_EXPR, this::visitBinExpr);
         addVisit(INTEGER_LITERAL, this::visitInteger);
+        addVisit(NEW_OBJECT, this::visitNewObject);
     }
 
     private OllirExprResult visitInteger(JmmNode node, Void unused) {
@@ -89,6 +91,16 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
 
         return new OllirExprResult(code);
 
+    }
+
+    private OllirExprResult visitNewObject(JmmNode node, Void unused) {
+        var className = node.get(JmmAttributes.NEW_OBJECT.NAME);
+        JmmType type = types.getExprType(node);
+        String ollirType = ollirTypes.toOllirType(type);
+        
+        String code = "new(" + className + ")" + ollirType;
+        
+        return new OllirExprResult(code);
     }
 
 

@@ -121,8 +121,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
     private String visitReturn(JmmNode node, Void unused) {
 
-        System.out.println("[TODO] OllirGeneratorVisitor.visitReturn(): Assuming always returns an integer expression, needs to be expanded");
-        JmmType retType = TypeUtils.intType();
+        JmmType retType = currentMethod.returnType();
         var expr = exprVisitor.visit(node.getChild(0));
 
 
@@ -146,13 +145,15 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         StringBuilder code = new StringBuilder(".method ");
 
-        boolean isPublic = NodeUtils.getBooleanAttribute(node, "isPublic", "false");
-
-        if (isPublic) {
+        // Add visibility modifier (may not be set for package-private methods)
+        var visibility = node.getOptional(JmmAttributes.METHOD_DECL.VISIBILITY).orElse("");
+        if (!visibility.isEmpty() && !visibility.equals("public")) {
+            code.append(visibility).append(" ");
+        } else if (visibility.equals("public")) {
             code.append("public ");
         }
 
-        if (node.getObject("isStatic", Boolean.class)) {
+        if (node.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false)) {
             code.append("static ");
         }
 
@@ -252,7 +253,25 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         StringBuilder code = new StringBuilder();
 
-        node.getChildren().stream().map(this::visit).forEach(code::append);
+        // First, add package declaration
+        var packageDecl = node.getChildren(PACKAGE_DECL).stream().findFirst();
+        if (packageDecl.isPresent()) {
+            code.append(visit(packageDecl.get()));
+        }
+        
+        // Then add imports
+        for (var importStr : table.getImports()) {
+            code.append("import ").append(importStr).append(";\n");
+        }
+        
+        code.append("\n");
+
+        // Finally add all other nodes (class, methods, etc.)
+        node.getChildren().stream()
+            .filter(child -> !child.getKind().equals(PACKAGE_DECL) 
+                         && !child.getKind().equals(IMPORT_DECL))
+            .map(this::visit)
+            .forEach(code::append);
 
         return code.toString();
     }
