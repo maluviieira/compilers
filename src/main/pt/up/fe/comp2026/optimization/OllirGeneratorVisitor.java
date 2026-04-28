@@ -68,11 +68,11 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
 
     private String simpleVarDecl(JmmNode varDecl, Void unused) {
-        return varDecl.get("name") + ollirTypes.toOllirType(varDecl.getObject("typeNode", JmmNode.class)) + ";";
+        return ollirTypes.sanitizeId(varDecl.get("name")) + ollirTypes.toOllirType(varDecl.getObject("typeNode", JmmNode.class)) + ";";
     }
 
     private String visitParam(JmmNode varDecl, Void unused) {
-        return varDecl.get("name") + ollirTypes.toOllirType(varDecl.getObject("typeNode", JmmNode.class));
+        return ollirTypes.sanitizeId(varDecl.get("name")) + ollirTypes.toOllirType(varDecl.getObject("typeNode", JmmNode.class));
     }
 
 
@@ -224,9 +224,9 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append(buildConstructor());
         code.append(NL);
 
-        // Methods are inside the CLASS_BODY child
-        var classBody = node.getChild(0);
-        if (classBody != null) {
+        // Collect all METHOD_DECL nodes from all CLASS_BODY children
+        var classBodies = node.getChildren(CLASS_BODY);
+        for (var classBody : classBodies) {
             var methodNodes = classBody.getChildren(METHOD_DECL);
             for (var child : methodNodes) {
                 var result = visit(child);

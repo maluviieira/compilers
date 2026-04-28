@@ -12,13 +12,21 @@ public class JmmOptimizationImpl implements JmmOptimization {
     @Override
     public OllirResult toOllir(JmmSemanticsResult semanticsResult) {
 
-        // Create visitor that will generate the OLLIR code
-        var visitor = new OllirGeneratorVisitor(semanticsResult.getSymbolTable());
+        try {
+            // Create visitor that will generate the OLLIR code
+            var visitor = new OllirGeneratorVisitor(semanticsResult.getSymbolTable());
 
-        // Visit the AST and obtain OLLIR code
-        var ollirCode = visitor.visit(semanticsResult.getRootNode());
+            // Visit the AST and obtain OLLIR code
+            var ollirCode = visitor.visit(semanticsResult.getRootNode());
 
-        return new OllirResult(semanticsResult, ollirCode, Collections.emptyList());
+            System.out.println("\nOLLIR:\n" + ollirCode);
+
+            return new OllirResult(semanticsResult, ollirCode, Collections.emptyList());
+        } catch (Exception e) {
+            System.err.println("ERROR: " + e.getMessage());
+            e.printStackTrace();
+            throw e;
+        }
     }
 
     @Override
