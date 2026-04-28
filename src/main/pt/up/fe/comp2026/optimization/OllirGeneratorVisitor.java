@@ -14,6 +14,7 @@ import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
 import pt.up.fe.specs.util.utilities.StringLines;
 
+import java.util.List;
 import java.util.stream.Collectors;
 
 import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
@@ -55,6 +56,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         addVisit(PROGRAM, this::visitProgram);
         addVisit(PACKAGE_DECL, this::visitPackageDecl);
+        addVisit(IMPORT_DECL, this::visitImportDecl);
         addVisit(CLASS_DECL, this::visitClass);
         addVisit(VAR_DECL, this::simpleVarDecl);
         addVisit(METHOD_PARAM, this::visitParam);
@@ -66,17 +68,22 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
 
     private String simpleVarDecl(JmmNode varDecl, Void unused) {
-        return varDecl.get("name") + ollirTypes.toOllirType(varDecl.getObject("typeNode", JmmNode.class)) + ";";
+        return ollirTypes.sanitizeId(varDecl.get("name")) + ollirTypes.toOllirType(varDecl.getObject("typeNode", JmmNode.class)) + ";";
     }
 
     private String visitParam(JmmNode varDecl, Void unused) {
-        return varDecl.get("name") + ollirTypes.toOllirType(varDecl.getObject("typeNode", JmmNode.class));
+        return ollirTypes.sanitizeId(varDecl.get("name")) + ollirTypes.toOllirType(varDecl.getObject("typeNode", JmmNode.class));
     }
 
 
 
     private String visitPackageDecl(JmmNode packageDecl, Void unused) {
         return "package " + String.join(".", packageDecl.getObjectAsList("path", String.class)) + ";\n";
+    }
+
+    private String visitImportDecl(JmmNode importDecl, Void unused) {
+        // IMPORT_DECL is not output to OLLIR, it's already processed by the symbol table
+        return "";
     }
 
 
@@ -114,21 +121,38 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
     private String visitReturn(JmmNode node, Void unused) {
 
-        System.out.println("[TODO] OllirGeneratorVisitor.visitReturn(): Assuming always returns an integer expression, needs to be expanded");
-        JmmType retType = TypeUtils.intType();
-        var expr = exprVisitor.visit(node.getChild(0));
-
-
+        JmmType retType = currentMethod.returnType();
+        var exprNode = node.getChild(0);
+        
         StringBuilder code = new StringBuilder();
-
-        code.append(expr.getComputation());
-        code.append("ret");
-        code.append(ollirTypes.toOllirType(retType));
-        code.append(SPACE);
-
-        code.append(expr.getCode());
-
-        code.append(END_STMT);
+        
+        // Check if returning a new object - needs special handling
+        if (exprNode.getKind().equals(NEW_OBJECT)) {
+            var className = exprNode.get("name");
+            var tempVar = ollirTypes.nextTemp();
+            var tempVarTyped = tempVar + ollirTypes.toOllirType(retType);
+            
+            // Create temp :=.Type new .ClassName;
+            code.append(tempVarTyped).append(SPACE).append(ASSIGN).append(ollirTypes.toOllirType(retType)).append(SPACE)
+                .append("new .").append(className).append(";").append(NL);
+            
+            // Create invokespecial(temp, "<init>").V;
+            code.append("invokespecial(").append(tempVarTyped).append(", \"<init>\" \"").append(className).append("\").V;").append(NL);
+            
+            // Create ret type temp;
+            code.append("ret").append(ollirTypes.toOllirType(retType)).append(SPACE).append(tempVarTyped).append(";").append(NL);
+        } else {
+            var expr = exprVisitor.visit(exprNode);
+            
+            code.append(expr.getComputation());
+            code.append("ret");
+            code.append(ollirTypes.toOllirType(retType));
+            code.append(SPACE);
+            
+            code.append(expr.getCode());
+            
+            code.append(END_STMT);
+        }
 
         return code.toString();
     }
@@ -139,23 +163,33 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         StringBuilder code = new StringBuilder(".method ");
 
-        boolean isPublic = NodeUtils.getBooleanAttribute(node, "isPublic", "false");
-
-        if (isPublic) {
+        // Add visibility modifier (may not be set for package-private methods)
+        var visibility = node.getOptional(JmmAttributes.METHOD_DECL.VISIBILITY).orElse("");
+        if (!visibility.isEmpty() && !visibility.equals("public")) {
+            code.append(visibility).append(" ");
+        } else if (visibility.equals("public")) {
             code.append("public ");
         }
 
-        if (node.getObject("isStatic", Boolean.class)) {
+        if (node.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false)) {
             code.append("static ");
         }
 
         // name
-        var name = ollirTypes.sanitizeId(node.get("name"));
+        var name = ollirTypes.sanitizeId(node.get("methodName"));
         code.append(name);
 
-        // params
-        // TODO: Hardcoded for a single parameter, needs to be expanded
-        var paramsCode = visit(node.getChild(1));
+        // params - collect all parameters (may be in a PARAMETER_LIST child or directly)
+        List<JmmNode> paramNodes;
+        var paramListChildren = node.getChildren(PARAMETER_LIST);
+        if (!paramListChildren.isEmpty()) {
+            paramNodes = paramListChildren.getFirst().getChildren(METHOD_PARAM);
+        } else {
+            paramNodes = node.getChildren(METHOD_PARAM);
+        }
+        var paramsCode = paramNodes.stream()
+                .map(this::visit)
+                .collect(Collectors.joining(", "));
         code.append("(" + paramsCode + ")");
 
         // type
@@ -184,18 +218,39 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         code.append(NL);
         code.append(table.getClassName());
+        
+        // Add extends clause
+        var superClass = table.getSuper() != null ? table.getSuper() : "Object";
+        code.append(" extends ");
+        code.append(superClass);
 
         code.append(L_BRACKET);
         code.append(NL);
         code.append(NL);
 
+        // Generate field declarations
+        for (var field : table.getFields()) {
+            code.append("   .field ");
+            code.append(ollirTypes.sanitizeId(field.name()));
+            code.append(ollirTypes.toOllirType(field.type()));
+            code.append(END_STMT);
+        }
+        
+        if (!table.getFields().isEmpty()) {
+            code.append(NL);
+        }
 
         code.append(buildConstructor());
         code.append(NL);
 
-        for (var child : node.getChildren(METHOD_DECL)) {
-            var result = visit(child);
-            code.append(result);
+        // Collect all METHOD_DECL nodes from all CLASS_BODY children
+        var classBodies = node.getChildren(CLASS_BODY);
+        for (var classBody : classBodies) {
+            var methodNodes = classBody.getChildren(METHOD_DECL);
+            for (var child : methodNodes) {
+                var result = visit(child);
+                code.append(result);
+            }
         }
 
         code.append(R_BRACKET);
@@ -204,18 +259,37 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
     private String buildConstructor() {
+        var superClass = table.getSuper() != null ? table.getSuper() : "Object";
         return """
-                .construct %s().V {
-                    invokespecial(this, "<init>").V;
+                .construct "<init>"().V {
+                    invokespecial(this.%s, "<init>" "%s").V;
                 }
-                """.formatted(table.getClassName());
+                """.formatted(superClass, superClass);
     }
 
     private String visitProgram(JmmNode node, Void unused) {
 
         StringBuilder code = new StringBuilder();
 
-        node.getChildren().stream().map(this::visit).forEach(code::append);
+        // First, add package declaration
+        var packageDecl = node.getChildren(PACKAGE_DECL).stream().findFirst();
+        if (packageDecl.isPresent()) {
+            code.append(visit(packageDecl.get()));
+        }
+        
+        // Then add imports
+        for (var importStr : table.getImports()) {
+            code.append("import ").append(importStr).append(";\n");
+        }
+        
+        code.append("\n");
+
+        // Finally add all other nodes (class, methods, etc.)
+        node.getChildren().stream()
+            .filter(child -> !child.getKind().equals(PACKAGE_DECL) 
+                         && !child.getKind().equals(IMPORT_DECL))
+            .map(this::visit)
+            .forEach(code::append);
 
         return code.toString();
     }
