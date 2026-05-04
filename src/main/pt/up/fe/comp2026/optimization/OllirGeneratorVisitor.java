@@ -63,6 +63,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(METHOD_DECL, this::visitMethodDecl);
         addVisit(RETURN_STMT, this::visitReturn);
         addVisit(ASSIGN_STMT, this::visitAssignStmt);
+        addVisit(ARRAY_ASSIGN_STMT, this::visitArrayAssignStmt);
 //        setDefaultVisit(this::defaultVisit);
     }
 
@@ -95,7 +96,9 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         // code to compute self
         // statement has type of lhs
         var varName = node.get(JmmAttributes.ASSIGN_STMT.VAR);
-        JmmType thisType = TypeUtils.intType();
+        
+        // get the type of the variable from the RHS expression type
+        JmmType thisType = types.getExprType(node.getChild(0));
         String typeString = ollirTypes.toOllirType(thisType);
         var varCode = ollirTypes.sanitizeId(varName) + typeString;
 
@@ -116,6 +119,38 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         code.append(END_STMT);
 
+        return code.toString();
+    }
+
+    private String visitArrayAssignStmt(JmmNode node, Void unused) {
+        // Get array, index, and value expressions
+        var arrayNode = node.getObject(JmmAttributes.ARRAY_ASSIGN_STMT.ARR, JmmNode.class);
+        var indexNode = node.getObject(JmmAttributes.ARRAY_ASSIGN_STMT.IDX, JmmNode.class);
+        var valueNode = node.getObject(JmmAttributes.ARRAY_ASSIGN_STMT.VAL, JmmNode.class);
+        
+        var arrayExpr = exprVisitor.visit(arrayNode);
+        var indexExpr = exprVisitor.visit(indexNode);
+        var valueExpr = exprVisitor.visit(valueNode);
+        
+        // Build computation
+        StringBuilder code = new StringBuilder();
+        code.append(arrayExpr.getComputation());
+        code.append(indexExpr.getComputation());
+        code.append(valueExpr.getComputation());
+        
+        // Array assignment: array[index].Type :=.Type value;
+        JmmType elementType = types.getExprType(valueNode);
+        String ollirElementType = ollirTypes.toOllirType(elementType);
+        
+        // For array access, we need just the variable name without type
+        String arrayCode = arrayExpr.getCode();
+        String arrayNameOnly = arrayCode.substring(0, arrayCode.indexOf('.'));
+        
+        code.append(arrayNameOnly).append("[").append(indexExpr.getCode()).append("]")
+                .append(ollirElementType)
+                .append(SPACE).append(ASSIGN).append(ollirElementType).append(SPACE)
+                .append(valueExpr.getCode()).append(END_STMT);
+        
         return code.toString();
     }
 
