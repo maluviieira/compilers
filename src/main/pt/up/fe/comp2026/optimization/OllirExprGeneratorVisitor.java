@@ -374,13 +374,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         String tempVarTyped = tempVar + ollirType;
 
         computation.append(tempVarTyped).append(SPACE).append(ASSIGN).append(ollirType).append(SPACE)
-                .append("new(").append(className);
-
-        for (var argResult : argResults) {
-            computation.append(", ").append(argResult.getCode());
-        }
-
-        computation.append(")").append(ollirType).append(END_STMT);
+                .append("new .").append(className).append(END_STMT);
 
         computation.append("invokespecial(").append(tempVarTyped).append(", \"<init>\" \"").append(className).append("\"");
 

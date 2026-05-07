@@ -289,10 +289,12 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         if (hasReceiver && children.size() > 0) {
             var receiver = children.get(0);
             if (isExpression(receiver)) {
+                boolean triedByName = false;
                 // First check if receiver is a class name (for static method calls like N.zero())
                 if (receiver.hasAttribute("name")) {
                     var receiverName = receiver.get("name");
                     if (receiverName != null) {
+                        triedByName = true;
                         // Check if this is a class name (not a variable)
                         var staticMethodOpt = findStaticMethodInClass(table, receiverName, methodName, argTypes);
                         if (staticMethodOpt.isPresent()) {
@@ -302,22 +304,25 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
                             // Try as instance method on a class (error case)
                             methodOpt = findMethodInClass(table, receiverName, methodName, argTypes);
                         }
-                        // Only proceed with type resolution if we didn't find a method
-                        if (methodOpt.isEmpty()) {
-                            try {
-                                var receiverType = typeUtils.getExprType(receiver, currentMethod);
-                                if (receiverType instanceof JmmClassType classType) {
-                                    var classNameStr = receiverType.toString();
-                                    var className = extractClassName(classNameStr);
-                                    methodOpt = findMethodInClass(table, className, methodName, argTypes);
-                                    if (methodOpt.isPresent() && methodOpt.get().isStatic()) {
-                                        receiverClassName = className;
-                                    }
-                                }
-                            } catch (Exception e) {
-                                // If type resolution fails, we already checked for static methods
+                    }
+                }
+                // Always try type-based resolution if name-based didn't find a match
+                if (methodOpt.isEmpty()) {
+                    try {
+                        var receiverType = typeUtils.getExprType(receiver, currentMethod);
+                        if (receiverType instanceof JmmClassType classType) {
+                            var className = classType.fullyQualifiedName();
+                            if (className == null || className.isEmpty()) {
+                                var classNameStr = receiverType.toString();
+                                className = extractClassName(classNameStr);
+                            }
+                            methodOpt = findMethodInClass(table, className, methodName, argTypes);
+                            if (methodOpt.isPresent() && methodOpt.get().isStatic()) {
+                                receiverClassName = className;
                             }
                         }
+                    } catch (Exception e) {
+                        // If type resolution fails, skip
                     }
                 }
             }
@@ -674,6 +679,10 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
     private boolean isAssignableTo(JmmType from, JmmType to) {
         if (from.equals(to)) {
             return true;
+        }
+        
+        if (from instanceof JmmClassType fromClass && to instanceof JmmClassType toClass) {
+            return typeUtils.areTypesCompatible(toClass, fromClass);
         }
         
         if (from.getClass().equals(to.getClass()) && from.getClass().getSimpleName().equals("JmmPrimitiveType")) {

@@ -298,7 +298,9 @@ public class TypeUtils {
     private boolean paramsMatch(MethodSymbol method, List<JmmType> paramTypes) {
         if (method.parameters().size() != paramTypes.size()) return false;
         for (int i = 0; i < paramTypes.size(); i++) {
-            if (!method.parameters().get(i).type().equals(paramTypes.get(i))) return false;
+            var paramType = method.parameters().get(i).type();
+            var argType = paramTypes.get(i);
+            if (!areTypesCompatible(paramType, argType)) return false;
         }
         return true;
     }
@@ -312,17 +314,8 @@ public class TypeUtils {
         
         var methodsWithName = table.getMethods(name);
         for (var m : methodsWithName) {
-            if (m.parameters().size() == paramTypes.size()) {
-                boolean match = true;
-                for (int i = 0; i < paramTypes.size(); i++) {
-                    if (!m.parameters().get(i).type().equals(paramTypes.get(i))) {
-                        match = false;
-                        break;
-                    }
-                }
-                if (match) {
-                    return Optional.of(m);
-                }
+            if (paramsMatch(m, paramTypes)) {
+                return Optional.of(m);
             }
         }
         
@@ -342,17 +335,8 @@ public class TypeUtils {
         
         var methods = parentTable.get().getMethods(name);
         for (var m : methods) {
-            if (m.parameters().size() == paramTypes.size()) {
-                boolean match = true;
-                for (int i = 0; i < paramTypes.size(); i++) {
-                    if (!m.parameters().get(i).type().equals(paramTypes.get(i))) {
-                        match = false;
-                        break;
-                    }
-                }
-                if (match) {
-                    return Optional.of(m);
-                }
+            if (paramsMatch(m, paramTypes)) {
+                return Optional.of(m);
             }
         }
         
@@ -512,6 +496,29 @@ public class TypeUtils {
                 // Check if target is the current class's superclass
                 String superName = table.getSuperFullyQualifiedName();
                 if (superName != null && isSubtypeOf(superName, targetName)) {
+                    return true;
+                }
+            }
+            
+            // Check via the symbol table's superclass chain
+            if (table != null) {
+                var current = sourceName;
+                while (current != null) {
+                    if (current.equals(targetName)) {
+                        return true;
+                    }
+                    var tableOpt = table.getImportedSymbolTable(current);
+                    if (tableOpt.isEmpty()) break;
+                    var tbl = tableOpt.get();
+                    if (!(tbl instanceof JmmSymbolTable jmmTbl)) break;
+                    var superFqn = jmmTbl.getSuperFullyQualifiedName();
+                    if (superFqn == null) {
+                        current = "java.lang.Object";
+                    } else {
+                        current = superFqn;
+                    }
+                }
+                if ("java.lang.Object".equals(targetName)) {
                     return true;
                 }
             }
