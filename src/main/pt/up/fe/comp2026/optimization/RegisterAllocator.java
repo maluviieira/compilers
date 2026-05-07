@@ -14,6 +14,10 @@ public class RegisterAllocator {
     public static List<Report> allocate(ClassUnit classUnit, int rValue) {
         List<Report> reports = new ArrayList<>();
 
+        if (rValue != -1) {
+            classUnit.buildCFGs();
+        }
+
         for (Method method : classUnit.getMethods()) {
             if (method.isConstructMethod())
                 continue;
@@ -44,7 +48,6 @@ public class RegisterAllocator {
 
         Map<String, Descriptor> varTable = method.getVarTable();
         List<Instruction> instructions = method.getInstructions();
-        Map<String, Instruction> labels = method.getLabels();
 
         Set<String> paramNames = new HashSet<>();
         for (Element param : method.getParams()) {
@@ -66,18 +69,14 @@ public class RegisterAllocator {
         int n = instructions.size();
         List<Set<String>> use = new ArrayList<>();
         List<Set<String>> def = new ArrayList<>();
-        List<Set<Integer>> succ = new ArrayList<>();
 
         for (int i = 0; i < n; i++) {
             use.add(new HashSet<>());
             def.add(new HashSet<>());
-            succ.add(new HashSet<>());
         }
 
         for (int i = 0; i < n; i++) {
-            Instruction inst = instructions.get(i);
-            analyzeInstruction(inst, use.get(i), def.get(i));
-            buildSuccessors(inst, i, n, instructions, labels, succ.get(i));
+            analyzeInstruction(instructions.get(i), use.get(i), def.get(i));
         }
 
         List<Set<String>> inSets = new ArrayList<>();
@@ -92,8 +91,11 @@ public class RegisterAllocator {
             changed = false;
             for (int i = n - 1; i >= 0; i--) {
                 Set<String> newOut = new HashSet<>();
-                for (int sIdx : succ.get(i)) {
-                    newOut.addAll(inSets.get(sIdx));
+                for (Instruction succ : instructions.get(i).getSuccessorsAsInst()) {
+                    int sIdx = instructions.indexOf(succ);
+                    if (sIdx >= 0) {
+                        newOut.addAll(inSets.get(sIdx));
+                    }
                 }
                 Set<String> newIn = new HashSet<>(use.get(i));
                 Set<String> outMinusDef = new HashSet<>(newOut);
@@ -113,50 +115,22 @@ public class RegisterAllocator {
         }
 
         for (int i = 0; i < n; i++) {
-            List<String> outList = new ArrayList<>(outSets.get(i));
-            for (int j = 0; j < outList.size(); j++) {
-                for (int k = j + 1; k < outList.size(); k++) {
-                    String vj = outList.get(j);
-                    String vk = outList.get(k);
+            Set<String> combined = new HashSet<>(def.get(i));
+            combined.addAll(outSets.get(i));
+            List<String> vars = new ArrayList<>(combined);
+            for (int j = 0; j < vars.size(); j++) {
+                for (int k = j + 1; k < vars.size(); k++) {
+                    String vj = vars.get(j);
+                    String vk = vars.get(k);
                     if (localVarSet.contains(vj) && localVarSet.contains(vk)) {
                         interference.get(vj).add(vk);
                         interference.get(vk).add(vj);
                     }
                 }
             }
-            for (String d : def.get(i)) {
-                if (!localVarSet.contains(d))
-                    continue;
-                for (String o : outSets.get(i)) {
-                    if (!localVarSet.contains(o))
-                        continue;
-                    if (!d.equals(o)) {
-                        interference.get(d).add(o);
-                        interference.get(o).add(d);
-                    }
-                }
-            }
         }
 
-        List<String> sortedVars = new ArrayList<>(allVarNames);
-        sortedVars.sort(Comparator.comparingInt(v -> interference.get(v).size()));
-        Collections.reverse(sortedVars);
-
-        Map<String, Integer> colorMap = new HashMap<>();
-        for (String varName : sortedVars) {
-            Set<Integer> usedColors = new HashSet<>();
-            for (String neighbor : interference.get(varName)) {
-                Integer c = colorMap.get(neighbor);
-                if (c != null) {
-                    usedColors.add(c);
-                }
-            }
-            int color = 0;
-            while (usedColors.contains(color)) {
-                color++;
-            }
-            colorMap.put(varName, color);
-        }
+        Map<String, Integer> colorMap = colorGraph(allVarNames, interference, rValue);
 
         int minColors = colorMap.values().stream().mapToInt(Integer::intValue).max().orElse(-1) + 1;
         int baseReg = getBaseRegCount(method);
@@ -176,47 +150,14 @@ public class RegisterAllocator {
         return new AllocationResult(maxReg, baseReg + minColors);
     }
 
-    private static void buildSuccessors(Instruction inst, int idx, int n,
-            List<Instruction> instructions, Map<String, Instruction> labels,
-            Set<Integer> succ) {
-        switch (inst.getInstType()) {
-            case RETURN:
-                break;
-            case GOTO:
-                GotoInstruction gotoInst = (GotoInstruction) inst;
-                String gotoLabel = gotoInst.getLabel();
-                if (gotoLabel != null && labels.containsKey(gotoLabel)) {
-                    Instruction target = labels.get(gotoLabel);
-                    int tIdx = instructions.indexOf(target);
-                    if (tIdx >= 0)
-                        succ.add(tIdx);
-                }
-                break;
-            case BRANCH:
-                CondBranchInstruction branch = (CondBranchInstruction) inst;
-                if (idx + 1 < n)
-                    succ.add(idx + 1);
-                String branchLabel = branch.getLabel();
-                if (branchLabel != null && labels.containsKey(branchLabel)) {
-                    Instruction target = labels.get(branchLabel);
-                    int tIdx = instructions.indexOf(target);
-                    if (tIdx >= 0)
-                        succ.add(tIdx);
-                }
-                break;
-            default:
-                if (idx + 1 < n)
-                    succ.add(idx + 1);
-                break;
-        }
-    }
-
     private static void analyzeInstruction(Instruction inst, Set<String> use, Set<String> def) {
         switch (inst.getInstType()) {
             case ASSIGN:
                 AssignInstruction assign = (AssignInstruction) inst;
                 Element dest = assign.getDest();
-                if (dest instanceof Operand op && !op.getName().equals("this")) {
+                if (dest instanceof ArrayOperand arrayDest) {
+                    addElementUse(arrayDest, use);
+                } else if (dest instanceof Operand op && !op.getName().equals("this")) {
                     def.add(op.getName());
                 }
                 analyzeRhs(assign.getRhs(), use, def);
@@ -306,12 +247,81 @@ public class RegisterAllocator {
     }
 
     private static void addElementUse(Element elem, Set<String> use) {
-        if (elem instanceof Operand op) {
-            String name = op.getName();
-            if (!name.equals("this")) {
-                use.add(name);
+        if (elem == null)
+            return;
+        if (elem instanceof ArrayOperand arrayOp) {
+            if (!arrayOp.getName().equals("this")) {
+                use.add(arrayOp.getName());
+            }
+            for (Element index : arrayOp.getIndexOperands()) {
+                addElementUse(index, use);
+            }
+        } else if (elem instanceof Operand op) {
+            if (!op.getName().equals("this")) {
+                use.add(op.getName());
             }
         }
+    }
+
+    private static Map<String, Integer> colorGraph(
+            List<String> allVarNames,
+            Map<String, Set<String>> interference,
+            int k) {
+        Map<String, Set<String>> workGraph = new HashMap<>();
+        for (String var : allVarNames) {
+            workGraph.put(var, new HashSet<>(interference.get(var)));
+        }
+
+        Deque<String> stack = new ArrayDeque<>();
+        Set<String> removed = new HashSet<>();
+
+        int effectiveK = (k > 0) ? k : Integer.MAX_VALUE;
+
+        while (removed.size() < allVarNames.size()) {
+            String candidate = null;
+            for (String var : allVarNames) {
+                if (removed.contains(var))
+                    continue;
+                int degree = 0;
+                for (String neighbor : workGraph.get(var)) {
+                    if (!removed.contains(neighbor))
+                        degree++;
+                }
+                if (degree < effectiveK) {
+                    candidate = var;
+                    break;
+                }
+            }
+
+            if (candidate == null) {
+                candidate = allVarNames.stream()
+                        .filter(v -> !removed.contains(v))
+                        .findFirst()
+                        .orElseThrow();
+            }
+
+            stack.push(candidate);
+            removed.add(candidate);
+        }
+
+        Map<String, Integer> colorMap = new HashMap<>();
+        while (!stack.isEmpty()) {
+            String var = stack.pop();
+            Set<Integer> usedColors = new HashSet<>();
+            for (String neighbor : interference.get(var)) {
+                Integer c = colorMap.get(neighbor);
+                if (c != null) {
+                    usedColors.add(c);
+                }
+            }
+            int color = 0;
+            while (usedColors.contains(color)) {
+                color++;
+            }
+            colorMap.put(var, color);
+        }
+
+        return colorMap;
     }
 
     private static class AllocationResult {
