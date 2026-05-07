@@ -254,6 +254,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     private String visitMethodDecl(JmmNode node, Void unused) {
 
         currentMethod = table.getMethod(TypeUtils.with(table).getMethodDeclSignature(node)).orElseThrow();
+        exprVisitor.setCurrentMethod(currentMethod);
 
         StringBuilder code = new StringBuilder(".method ");
 

@@ -117,7 +117,7 @@ public class TypeUtils {
             case INTEGER_LITERAL -> intType();
             case BOOL_LITERAL -> boolType();
             case BINARY_EXPR -> getBinExprType(expr);
-            case RELATIONAL_EXPR -> boolType();
+            case RELATIONAL_EXPR, EQUALITY_EXPR -> boolType();
             case LOGICAL_AND_EXPR, LOGICAL_OR_EXPR -> boolType();
             case VAR_REF_EXPR -> {
                 var type = getVarExprType(expr, currentMethod);
@@ -138,6 +138,7 @@ public class TypeUtils {
             case METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS, IMPLICIT_METHOD_CALL_NO_ARGS, IMPLICIT_METHOD_CALL_SINGLE_ARG, IMPLICIT_METHOD_CALL -> getMethodCallType(expr);
             case ARRAY_LENGTH -> intType();
             case ARRAY_ACCESS -> intType();
+            case FIELD_ACCESS -> getFieldAccessType(expr);
             case STRING_LITERAL -> new JmmClassType("String", false, false);
             case NOT_EXPR -> boolType();
             case UNARY_PLUS_EXPR, UNARY_MINUS_EXPR, PRE_INCREMENT_EXPR, PRE_DECREMENT_EXPR -> intType();
@@ -221,6 +222,17 @@ public class TypeUtils {
 
     private JmmType getNewArrayType(JmmNode newArray) {
         return new JmmArrayType(JmmPrimitiveType.INT, 1);
+    }
+
+    private JmmType getFieldAccessType(JmmNode fieldAccess) {
+        var fieldName = fieldAccess.get("name");
+        if (table != null) {
+            var field = table.getField(fieldName);
+            if (field.isPresent()) {
+                return field.get().type();
+            }
+        }
+        return intType();
     }
 
     private JmmType getMethodCallType(JmmNode methodCall) {
