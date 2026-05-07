@@ -133,7 +133,7 @@ public class TypeUtils {
                 }
                 yield new JmmClassType(className, false, false);
             }
-            case NEW_OBJECT -> getNewObjectType(expr);
+            case NEW_OBJECT, NEW_OBJECT_WITH_SINGLE_ARG, NEW_OBJECT_WITH_ARGS -> getNewObjectType(expr);
             case NEW_INT_ARRAY, NEW_INT_ARRAY_EMPTY, NEW_INT_ARRAY_WITH_INIT -> getNewArrayType(expr);
             case METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS, IMPLICIT_METHOD_CALL_NO_ARGS, IMPLICIT_METHOD_CALL_SINGLE_ARG, IMPLICIT_METHOD_CALL -> getMethodCallType(expr);
             case ARRAY_LENGTH -> intType();
@@ -235,7 +235,72 @@ public class TypeUtils {
             return method.get().returnType();
         }
         
+        // Try static call: check if className attribute is set
+        if (methodCall.hasAttribute("className")) {
+            var className = methodCall.getObject("className", String.class);
+            var resolved = resolveClassName(className);
+            var importedTable = findImportedTable(resolved);
+            if (importedTable != null) {
+                var methods = importedTable.getMethods(methodName);
+                for (var m : methods) {
+                    if (paramsMatch(m, paramTypes)) {
+                        return m.returnType();
+                    }
+                }
+            }
+        }
+        
+        // Try receiver-based lookup: for obj.method(), look up in receiver's class table
+        boolean hasReceiver = JmmKind.check(methodCall, METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS);
+        if (hasReceiver && methodCall.getNumChildren() > 0) {
+            var receiver = methodCall.getChild(0);
+            JmmType receiverType = null;
+            try {
+                receiverType = getExprType(receiver);
+            } catch (Exception e) {
+                // Receiver type resolution failed
+            }
+            if (receiverType instanceof JmmClassType classType) {
+                var methodFromClass = findMethodInImportedClass(classType.fullyQualifiedName(), methodName, paramTypes);
+                if (methodFromClass.isPresent()) {
+                    return methodFromClass.get().returnType();
+                }
+            }
+        }
+        
         throw new RuntimeException("Method '" + methodName + "' not found");
+    }
+    
+    private SymbolTable findImportedTable(String className) {
+        if (table == null) return null;
+        var tableOpt = table.getImportedSymbolTable(className);
+        if (tableOpt.isPresent()) return tableOpt.get();
+        var simpleName = className.contains(".") ? className.substring(className.lastIndexOf(".") + 1) : className;
+        if (!simpleName.equals(className)) {
+            tableOpt = table.getImportedSymbolTable(simpleName);
+            if (tableOpt.isPresent()) return tableOpt.get();
+        }
+        return null;
+    }
+    
+    private Optional<MethodSymbol> findMethodInImportedClass(String classFqn, String methodName, List<JmmType> paramTypes) {
+        var importedTable = findImportedTable(classFqn);
+        if (importedTable == null) return Optional.empty();
+        var methods = importedTable.getMethods(methodName);
+        for (var m : methods) {
+            if (paramsMatch(m, paramTypes)) {
+                return Optional.of(m);
+            }
+        }
+        return Optional.empty();
+    }
+    
+    private boolean paramsMatch(MethodSymbol method, List<JmmType> paramTypes) {
+        if (method.parameters().size() != paramTypes.size()) return false;
+        for (int i = 0; i < paramTypes.size(); i++) {
+            if (!method.parameters().get(i).type().equals(paramTypes.get(i))) return false;
+        }
+        return true;
     }
 
     private Optional<MethodSymbol> findMethod(String name, List<JmmType> paramTypes) {
@@ -297,14 +362,12 @@ public class TypeUtils {
     public List<JmmNode> getMethodCallArgs(JmmNode methodCall) {
         var args = new ArrayList<JmmNode>();
         var children = methodCall.getChildren();
-        var startIndex = 0;
+        int startIndex;
         
-        // Handle all three method call types for methods with receiver
-        if (JmmKind.check(methodCall, METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS) && children.size() > 0) {
-            var firstChild = children.get(0);
-            if (JmmKind.THIS_EXPR.check(firstChild) || JmmKind.VAR_REF_EXPR.check(firstChild) || JmmKind.NEW_OBJECT.check(firstChild)) {
-                startIndex = 1;
-            }
+        if (JmmKind.check(methodCall, METHOD_CALL_NO_ARGS, METHOD_CALL_SINGLE_ARG, METHOD_CALL_MULTI_ARGS)) {
+            startIndex = 1;
+        } else {
+            startIndex = 0;
         }
         
         for (int i = startIndex; i < children.size(); i++) {
