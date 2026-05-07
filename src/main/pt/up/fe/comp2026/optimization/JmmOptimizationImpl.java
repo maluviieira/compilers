@@ -45,6 +45,14 @@ public class JmmOptimizationImpl implements JmmOptimization {
         }
 
         //TODO: Do your OLLIR-based optimizations here
+        String regAllocStr = ollirResult.config().get("registerAllocation");
+        if (regAllocStr != null) {
+            int rValue = Integer.parseInt(regAllocStr);
+            var reports = RegisterAllocator.allocate(ollirResult.getOllirClass(), rValue);
+            if (!reports.isEmpty()) {
+                ollirResult.reports().addAll(reports);
+            }
+        }
 
         return ollirResult;
     }
