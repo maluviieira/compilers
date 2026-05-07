@@ -117,7 +117,7 @@ public class TypeUtils {
             case INTEGER_LITERAL -> intType();
             case BOOL_LITERAL -> boolType();
             case BINARY_EXPR -> getBinExprType(expr);
-            case RELATIONAL_EXPR -> boolType();
+            case RELATIONAL_EXPR, EQUALITY_EXPR -> boolType();
             case LOGICAL_AND_EXPR, LOGICAL_OR_EXPR -> boolType();
             case VAR_REF_EXPR -> {
                 var type = getVarExprType(expr, currentMethod);
