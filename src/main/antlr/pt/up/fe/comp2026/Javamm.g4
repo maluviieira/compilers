@@ -118,8 +118,8 @@ expr
     // Terminais e Parêntesis (Maior Precedência)
     : value=INTEGER                         #IntegerLiteral
     | value=STRING                          #StringLiteral
-    | TRUE                                  #BoolLiteral
-    | FALSE                                 #BoolLiteral
+    | value=TRUE                            #BoolLiteral
+    | value=FALSE                           #BoolLiteral
     | THIS                                  #ThisExpr
     | name=ID                               #VarRefExpr
     | '(' inner=expr ')'                    #Parenthesis

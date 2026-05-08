@@ -170,9 +170,13 @@ public class JasminGenerator {
             bodyCode.append(instCode);
         }
 
+        int maxReg = method.getVarTable().values().stream()
+                .mapToInt(Descriptor::getVirtualReg)
+                .max()
+                .orElse(0);
         // Add limits
         code.append(TAB).append(".limit stack 99").append(NL);
-        code.append(TAB).append(".limit locals 99").append(NL);
+        code.append(TAB).append(".limit locals ").append(maxReg + 1).append(NL);
 
         code.append(TAB).append(bodyCode);
 
