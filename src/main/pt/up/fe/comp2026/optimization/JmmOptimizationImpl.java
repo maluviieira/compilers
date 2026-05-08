@@ -51,6 +51,14 @@ public class JmmOptimizationImpl implements JmmOptimization {
             var propagation = new ConstantPropagationVisitor();
             propagation.visit(root);
             changed |= propagation.isModified();
+
+            var branchElim = new BranchEliminationVisitor();
+            branchElim.visit(root);
+            changed |= branchElim.isModified();
+
+            var deadCode = new DeadCodeEliminationVisitor(semanticsResult.getSymbolTable());
+            deadCode.visit(root);
+            changed |= deadCode.isModified();
         } while (changed);
 
         return semanticsResult;
