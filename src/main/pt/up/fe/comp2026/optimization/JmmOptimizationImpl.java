@@ -5,6 +5,8 @@ import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 
 
+import pt.up.fe.comp2026.CompilerConfig;
+
 import java.util.Collections;
 
 public class JmmOptimizationImpl implements JmmOptimization {
@@ -32,7 +34,25 @@ public class JmmOptimizationImpl implements JmmOptimization {
     @Override
     public JmmSemanticsResult transformAst(JmmSemanticsResult semanticsResult) {
 
-        //TODO: Do your AST-based optimizations here
+        if (!CompilerConfig.getOptimize(semanticsResult.config())) {
+            return semanticsResult;
+        }
+
+        var root = semanticsResult.getRootNode();
+
+        boolean changed;
+        do {
+            changed = false;
+
+            var folding = new ConstantFoldingVisitor();
+            folding.visit(root);
+            changed |= folding.isModified();
+
+            var propagation = new ConstantPropagationVisitor();
+            propagation.visit(root);
+            changed |= propagation.isModified();
+        } while (changed);
+
         return semanticsResult;
     }
 
