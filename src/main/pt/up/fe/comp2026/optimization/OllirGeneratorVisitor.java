@@ -67,6 +67,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(EXPR_STMT, this::visitExprStmt);
         addVisit(IF_STMT, this::visitIfStmt);
         addVisit(WHILE_STMT, this::visitWhileStmt);
+        addVisit(FOR_STMT, this::visitForStmt);
         addVisit(COMPOUND_STMT, this::visitCompoundStmt);
     }
 
@@ -179,14 +180,20 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
     private String visitReturn(JmmNode node, Void unused) {
         JmmType retType = currentMethod.returnType();
-        var expr = exprVisitor.visit(node.getChild(0));
 
         StringBuilder code = new StringBuilder();
-        code.append(expr.getComputation());
-        code.append("ret");
-        code.append(ollirTypes.toOllirType(retType));
-        code.append(SPACE);
-        code.append(expr.getCode());
+
+        if (node.getNumChildren() > 0) {
+            var expr = exprVisitor.visit(node.getChild(0));
+            code.append(expr.getComputation());
+            code.append("ret");
+            code.append(ollirTypes.toOllirType(retType));
+            code.append(SPACE);
+            code.append(expr.getCode());
+        } else {
+            code.append("ret");
+            code.append(ollirTypes.toOllirType(retType));
+        }
         code.append(END_STMT);
 
         return code.toString();
@@ -239,6 +246,100 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append("goto ").append(condLabel).append(";\n");
 
         code.append(endLabel).append(":\n");
+
+        return code.toString();
+    }
+
+    private String visitForStmt(JmmNode node, Void unused) {
+        JmmNode initNode = node.getChild(0);
+        JmmNode condNode = node.getChild(1);
+        JmmNode updateNode = node.getChild(2);
+        JmmNode bodyNode = node.getChild(3);
+
+        StringBuilder code = new StringBuilder();
+
+        if (!initNode.getKind().equals("EmptyNode")) {
+            code.append(genForAssignment(initNode));
+        }
+
+        String condLabel = ollirTypes.nextLabel();
+        String bodyLabel = ollirTypes.nextLabel();
+        String endLabel = ollirTypes.nextLabel();
+
+        code.append(condLabel).append(":\n");
+
+        if (!condNode.getKind().equals("EmptyNode")) {
+            var condResult = exprVisitor.visit(condNode);
+            code.append(condResult.getComputation());
+            code.append("if(").append(condResult.getCode()).append(") goto ").append(bodyLabel).append(";\n");
+        }
+        code.append("goto ").append(endLabel).append(";\n");
+
+        code.append(bodyLabel).append(":\n");
+        code.append(visit(bodyNode));
+        if (!updateNode.getKind().equals("EmptyNode")) {
+            code.append(genForAssignment(updateNode));
+        }
+        code.append("goto ").append(condLabel).append(";\n");
+
+        code.append(endLabel).append(":\n");
+
+        return code.toString();
+    }
+
+    private String genForAssignment(JmmNode node) {
+        if (!node.hasAttribute("name")) {
+            var expr = exprVisitor.visit(node);
+            return expr.getComputation();
+        }
+
+        var varName = node.get("name");
+        var rhs = exprVisitor.visit(node.getChild(0));
+
+        JmmType varType = null;
+        if (currentMethod != null) {
+            for (var p : currentMethod.parameters()) {
+                if (p.name().equals(varName)) {
+                    varType = p.type();
+                    break;
+                }
+            }
+            if (varType == null) {
+                var local = currentMethod.getLocalVariable(varName);
+                if (local.isPresent()) {
+                    varType = local.get().type();
+                }
+            }
+        }
+        if (varType == null) {
+            var field = table.getField(varName);
+            if (field.isPresent()) {
+                varType = field.get().type();
+            }
+        }
+        if (varType == null) {
+            varType = types.getExprType(node.getChild(0));
+        }
+
+        String typeString = ollirTypes.toOllirType(varType);
+
+        StringBuilder code = new StringBuilder();
+        code.append(rhs.getComputation());
+
+        boolean isField = table.getField(varName).isPresent();
+        if (isField) {
+            String thisRef = "this." + table.getClassName();
+            code.append("putfield(").append(thisRef).append(", ")
+                    .append(ollirTypes.sanitizeId(varName)).append(typeString)
+                    .append(", ").append(rhs.getCode())
+                    .append(")").append(typeString).append(END_STMT);
+        } else {
+            var varCode = ollirTypes.sanitizeId(varName) + typeString;
+            code.append(varCode).append(SPACE)
+                    .append(ASSIGN).append(typeString).append(SPACE)
+                    .append(rhs.getCode())
+                    .append(END_STMT);
+        }
 
         return code.toString();
     }

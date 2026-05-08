@@ -1,0 +1,59 @@
+Code base for CP2
+After the semantic analysis, if no errors are reported, the next stage to be executed is optimization. During this checkpoint, you will generate OLLIR code and apply transformations both in the
+Abstract-Syntax Tree (AST), before the intermediate code generation, and directly over OLLIR. The
+semantic analysis has provided you with a symbol table, and potentially an AST with additional
+annotated information (e.g., types). All that information will be used to convert the high-level AST
+you have used until now into a low-level intermediate representation named OLLIR (Object-Oriented
+Low-Level Intermediate Representation).
+To understand what is OLLIR, we have made available several documents [2, 1]. We will be
+providing additional information regarding OLLIR, that will be collected in the Compilers support
+document. The converted OLLIR tree will be used during the last phase of the project to generate
+Java bytecode in the Jasmin format.
+We provide a base implementation (i.e., JmmOptimizationImpl) and a generator (i.e., OllirGeneratorVisitor ) for the OLLIR generation, that you must complete.
+1.1 Interfaces
+For this stage, you will be working with the class JmmOptimizationImpl, an implementation of the
+JmmOptimization interface which defines three methods. For the OLLIR generation, you are only
+required to work on the toOllir method, which converts the AST to the OLLIR format. The method
+signature below illustrates this interface:
+OllirResult toOllir(JmmSemanticsResult semanticsResult);
+The output of this stage is an instance of the OllirResult class which is built using the previous
+JmmSemanticsResult, a string that will contain the generated OLLIR code, and possibly additional
+reports.
+You are also required to implement the remaining methods of the JmmOptimization interface
+which are the transformation methods. The first works at the AST level and the second at the
+OLLIR level.
+The method signature below illustrates the first transformantion method:
+JmmSemanticsResult transformAst(JmmSemanticsResult semanticsResult);
+The method signature below illustrates the second transformation method:
+OllirResult transformOllir(OllirResult ollirResult);
+
+Optimizations
+You must identify all the optimizations included in your compiler in the README.md file that
+will be part of the files of the project to be submitted once completed.
+2.1 Other optimizations
+With the option “-o” the compiler will include the following two optimizations, which we suggest
+implementing as transformations in the AST:
+• Constant Propagation: identify uses of the local variables that can be replaced by constants.
+This can reduce the number of local variables of the JVM used as variables with statically
+known constant values can be promoted to constants.
+For example, consider the following code snippet, where all variables are integers:
+a = 1 0;
+b = a + 5 ;
+c = b + a ;
+With constant propagation, the compiler would identify that the variable has a constant value
+of 10. The compiler would then replace all occurrences of a with 10, resulting in the following
+optimized code:
+a = 1 0;
+b = 10 + 5 ;
+c = b + 1 0;
+• Constant Folding: the compiler analyzes the code and identifies expressions that involve
+constant values, such as numeric literals or string literals. The compiler then replaces the
+expressions with their resulting constant value, and the optimized code is generated.
+For example, consider the following code snippet:
+a = 10 + 5 ;
+With constant folding, the compiler would replace the expression 10 + 5 with its resulting
+constant value 15, resulting in the following optimized code:
+a = 1 5;
+Notice that applying both optimizations in sequence might enable furthers optimizations. We
+recommend implementing each transformation as a separate visitor, with a boolean field that indicates if after the visit any modification were applied. This way, it is possible to execute the
+optimizations in a loop until it reaches a fixed point.
