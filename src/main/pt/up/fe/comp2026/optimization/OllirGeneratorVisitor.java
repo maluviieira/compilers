@@ -212,16 +212,26 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         var condResult = exprVisitor.visit(node.getChild(0));
 
         String thenLabel = ollirTypes.nextLabel();
+        String elseLabel = ollirTypes.nextLabel();
         String endLabel = ollirTypes.nextLabel();
 
         StringBuilder code = new StringBuilder();
         code.append(condResult.getComputation());
 
         code.append("if(").append(condResult.getCode()).append(") goto ").append(thenLabel).append(";\n");
-        code.append("goto ").append(endLabel).append(";\n");
 
-        code.append(thenLabel).append(":\n");
-        code.append(visit(node.getChild(1)));
+        if (node.getNumChildren() > 2) {
+            code.append("goto ").append(elseLabel).append(";\n");
+            code.append(thenLabel).append(":\n");
+            code.append(visit(node.getChild(1)));
+            code.append("goto ").append(endLabel).append(";\n");
+            code.append(elseLabel).append(":\n");
+            code.append(visit(node.getChild(2)));
+        } else {
+            code.append("goto ").append(endLabel).append(";\n");
+            code.append(thenLabel).append(":\n");
+            code.append(visit(node.getChild(1)));
+        }
 
         code.append(endLabel).append(":\n");
 
@@ -400,6 +410,12 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
             code.append(stmtsCode);
         }
 
+        if (stmts.isEmpty() || !endsWithReturn(stmts.get(stmts.size() - 1))) {
+            if (currentMethod.returnType().equals(JmmPrimitiveType.VOID)) {
+                code.append("\n   ret.V;");
+            }
+        }
+
         code.append(R_BRACKET);
         code.append(NL);
 
@@ -461,6 +477,54 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
                     invokespecial(this.%s, "<init>" "%s").V;
                 }
                 """.formatted(superClass, superClass);
+    }
+
+    /**
+     * Check if a statement ends with a return (recursively checking control flow statements)
+     */
+    private boolean endsWithReturn(JmmNode stmt) {
+        if (stmt == null) {
+            return false;
+        }
+        
+        var kind = stmt.getKind();
+        
+        // Direct return statement
+        if (kind.equals(RETURN_STMT)) {
+            return true;
+        }
+        
+        // If statement: both branches must end with return
+        if (kind.equals(IF_STMT)) {
+            var children = stmt.getChildren();
+            if (children.size() < 2) return false;
+            
+            // Check then branch
+            if (!endsWithReturn(children.get(1))) {
+                return false;
+            }
+            
+            // If there's an else, check it too. If no else, not all paths return
+            if (children.size() >= 3) {
+                return endsWithReturn(children.get(2));
+            }
+            
+            return false;
+        }
+        
+        // While/For: they may exit early, so can't guarantee return
+        if (kind.equals(WHILE_STMT) || kind.equals(FOR_STMT)) {
+            return false;
+        }
+        
+        // Compound statement: check if last child ends with return
+        if (kind.equals(COMPOUND_STMT)) {
+            var children = stmt.getChildren();
+            if (children.isEmpty()) return false;
+            return endsWithReturn(children.get(children.size() - 1));
+        }
+        
+        return false;
     }
 
     private String visitProgram(JmmNode node, Void unused) {

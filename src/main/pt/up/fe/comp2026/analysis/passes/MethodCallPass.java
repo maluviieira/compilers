@@ -58,8 +58,6 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
 
     private Void visitMethodDecl(JmmNode node, SymbolTable table) {
         currentMethod = node;
-        visitDefault(node, table);
-        currentMethod = null;
         return null;
     }
 
@@ -70,8 +68,8 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
             return null;
         }
         
-        var leftType = typeUtils.getExprType(children.get(0));
-        var rightType = typeUtils.getExprType(children.get(1));
+        var leftType = typeUtils.getExprType(children.get(0), currentMethod);
+        var rightType = typeUtils.getExprType(children.get(1), currentMethod);
         
         switch (op) {
             case "+", "-", "*", "/", "%" -> {
@@ -112,7 +110,7 @@ public class MethodCallPass extends AnalysisVisitor implements AnalysisPass {
         if (children.isEmpty()) {
             return null;
         }
-        var innerType = typeUtils.getExprType(children.get(0));
+        var innerType = typeUtils.getExprType(children.get(0), currentMethod);
         
         if (!isIntType(innerType)) {
             addReport(createError(node, "Unary operator requires int operand"));
