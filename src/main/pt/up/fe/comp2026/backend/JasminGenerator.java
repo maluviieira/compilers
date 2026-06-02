@@ -6,6 +6,7 @@ import org.specs.comp.ollir.tree.TreeNode;
 import org.specs.comp.ollir.type.ArrayType;
 import org.specs.comp.ollir.type.BuiltinKind;
 import org.specs.comp.ollir.type.BuiltinType;
+import org.specs.comp.ollir.type.ClassType;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp2026.optimization.OptUtils;
@@ -15,6 +16,7 @@ import pt.up.fe.specs.util.exceptions.NotImplementedException;
 import pt.up.fe.specs.util.utilities.StringLines;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -28,6 +30,11 @@ public class JasminGenerator {
 
     private static final String NL = "\n";
     private static final String TAB = "   ";
+    private static final java.util.Set<String> JASMIN_KEYWORDS = java.util.Set.of(
+            "field", "method", "class", "interface", "extends", "super",
+            "public", "private", "protected", "static", "final", "synchronized",
+            "volatile", "transient", "native", "abstract", "strictfp"
+    );
 
     private final OllirResult ollirResult;
 
@@ -110,8 +117,10 @@ public class JasminGenerator {
         for (var field : classUnit.getFields()) {
             var fieldAccess = "public ";
             var fieldDesc = types.getTypeDescriptor(field.getFieldType());
+            var fieldName = quoteIfKeyword(field.getFieldName());
             code.append(".field ").append(fieldAccess)
-                    .append(field.getFieldName()).append(" ").append(fieldDesc).append(NL);
+                    .append(fieldName).append(" ")
+                    .append(fieldDesc).append(NL);
         }
 
         var defaultConstructor = """
@@ -157,6 +166,10 @@ public class JasminGenerator {
 
         var bodyCode = new StringBuilder();
         for (var inst : method.getInstructions()) {
+            var labels = method.getLabels(inst);
+            for (var label : labels) {
+                bodyCode.append(TAB).append(label).append(":").append(NL);
+            }
             var instCode = StringLines.getLines(apply(inst)).stream()
                     .collect(Collectors.joining(NL + TAB, TAB, NL));
             bodyCode.append(instCode);
@@ -275,7 +288,7 @@ public class JasminGenerator {
         var type = literal.getType();
         if (type instanceof BuiltinType bt) {
             if (bt.getKind() == BuiltinKind.BOOLEAN) {
-                if ("true".equals(raw)) {
+                if ("true".equals(raw) || "1".equals(raw)) {
                     return "iconst_1" + NL;
                 } else {
                     return "iconst_0" + NL;
@@ -289,13 +302,34 @@ public class JasminGenerator {
     }
 
     private String generateOperand(Operand operand) {
-        var reg = currentMethod.getVarTable().get(operand.getName());
+        var name = operand.getName();
+        var type = operand.getType();
+
+        // OLLIR represents boolean literals as Operand(name="true"/"false", type=BOOLEAN)
+        if (type instanceof BuiltinType bt && bt.getKind() == BuiltinKind.BOOLEAN) {
+            if ("true".equals(name)) {
+                return "iconst_1" + NL;
+            }
+            if ("false".equals(name)) {
+                return "iconst_0" + NL;
+            }
+        }
+
+        var reg = currentMethod.getVarTable().get(name);
+        if (reg == null) {
+            if ("this".equals(name) || "self".equals(name)) {
+                return "aload_0" + NL;
+            }
+            return "aload 0" + NL;
+        }
         return types.getLoad(reg) + NL;
     }
 
     private String generateArrayOperand(ArrayOperand arrayOp) {
         return handleArrayLoad(arrayOp);
     }
+
+    private int cmpLabelCounter = 0;
 
     private String generateBinaryOp(BinaryOpInstruction binaryOp) {
         var code = new StringBuilder();
@@ -307,8 +341,8 @@ public class JasminGenerator {
             code.append(apply(binaryOp.getLeftOperand()));
             code.append(apply(binaryOp.getRightOperand()));
 
-            var labelTrue = utils.nextLabel();
-            var labelEnd = utils.nextLabel();
+            var labelTrue = "_cmpTrue" + (cmpLabelCounter++);
+            var labelEnd = "_cmpEnd" + (cmpLabelCounter++);
 
             var jasmOp = switch (opType) {
                 case EQ -> "if_icmpeq";
@@ -414,10 +448,7 @@ public class JasminGenerator {
             code.append(apply(arg));
         }
 
-        var paramDescriptors = call.getArguments().stream()
-                .map(arg -> types.getTypeDescriptor(arg.getType()))
-                .collect(Collectors.joining());
-
+        var paramDescriptors = resolveMethodParams(call.getCaller(), methodNameStr, call.getArguments());
         var returnDesc = types.getTypeDescriptor(call.getReturnType());
 
         var callerType = call.getCaller().getType();
@@ -429,6 +460,41 @@ public class JasminGenerator {
                 .append("(").append(paramDescriptors).append(")").append(returnDesc).append(NL);
 
         return code.toString();
+    }
+
+    private String resolveMethodParams(Element caller, String methodName, List<Element> args) {
+        // Try to resolve the actual method parameter types from the target class
+        var callerType = caller.getType();
+        if (callerType instanceof ClassType ct) {
+            var className = ct.getName();
+            try {
+                var resolved = types.resolveClassname(className);
+                var javaName = resolved.replace('/', '.');
+                var targetClass = Class.forName(javaName);
+                for (var method : targetClass.getMethods()) {
+                    if (method.getName().equals(methodName) && method.getParameterCount() == args.size()) {
+                        var paramTypes = method.getParameterTypes();
+                        return java.util.Arrays.stream(paramTypes)
+                                .map(t -> {
+                                    if (t == int.class) return "I";
+                                    if (t == boolean.class) return "Z";
+                                    if (t == void.class) return "V";
+                                    if (t == long.class) return "J";
+                                    if (t == float.class) return "F";
+                                    if (t == double.class) return "D";
+                                    return "L" + t.getName().replace('.', '/') + ";";
+                                })
+                                .collect(Collectors.joining());
+                    }
+                }
+            } catch (ClassNotFoundException e) {
+                // Fall through to use argument types
+            }
+        }
+        // Fallback: use argument types
+        return args.stream()
+                .map(arg -> types.getTypeDescriptor(arg.getType()))
+                .collect(Collectors.joining());
     }
 
     private String generateInvokeSpecial(InvokeSpecialInstruction call) {
@@ -575,6 +641,10 @@ public class JasminGenerator {
 
     private String generateLdc(LdcInstruction ldc) {
         return "ldc " + ldc.getElement().getLiteral() + NL;
+    }
+
+    private String quoteIfKeyword(String name) {
+        return JASMIN_KEYWORDS.contains(name) ? "'" + name + "'" : name;
     }
 
 }
