@@ -87,6 +87,9 @@ public class JasminUtils {
     }
 
     public String getModifier(AccessModifier accessModifier) {
+        if (accessModifier == AccessModifier.DEFAULT) {
+            return "";
+        }
         return accessModifier.name().toLowerCase() + " ";
     }
 

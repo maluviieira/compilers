@@ -100,9 +100,19 @@ public class JasminGenerator {
         var nameWithPackage = ollirResult.getOllirClass().getClassFullyQualifiedName().replace('.', '/');
         code.append(".class public ").append(nameWithPackage).append(NL).append(NL);
 
-        var fullSuperClass = "java/lang/Object";
+        var superClass = ollirResult.getOllirClass().getSuperClass();
+        var fullSuperClass = superClass != null && !superClass.isEmpty()
+                ? types.resolveClassname(superClass)
+                : "java/lang/Object";
 
         code.append(".super ").append(fullSuperClass).append(NL);
+
+        for (var field : classUnit.getFields()) {
+            var fieldAccess = "public ";
+            var fieldDesc = types.getTypeDescriptor(field.getFieldType());
+            code.append(".field ").append(fieldAccess)
+                    .append(field.getFieldName()).append(" ").append(fieldDesc).append(NL);
+        }
 
         var defaultConstructor = """
                 ;default constructor
@@ -532,15 +542,15 @@ public class JasminGenerator {
 
         code.append(apply(putField.getObject()));
         code.append(apply(putField.getValue()));
-        code.append(apply(putField.getField()));
 
         var fieldName = putField.getField().getName();
-        var fieldType = types.getTypeDescriptor(putField.getFieldType());
+        var fieldType = types.getTypeDescriptor(putField.getField().getType());
 
         var objType = types.getTypeDescriptor(putField.getObject().getType());
         var className = objType.substring(1, objType.length() - 1);
+        var objClassName = className.replace('.', '/');
 
-        code.append("putfield ").append(className).append("/").append(fieldName)
+        code.append("putfield ").append(objClassName).append("/").append(fieldName)
                 .append(" ").append(fieldType).append(NL);
 
         return code.toString();
@@ -552,7 +562,7 @@ public class JasminGenerator {
         code.append(apply(getField.getObject()));
 
         var fieldName = getField.getField().getName();
-        var fieldType = types.getTypeDescriptor(getField.getFieldType());
+        var fieldType = types.getTypeDescriptor(getField.getField().getType());
 
         var objType = types.getTypeDescriptor(getField.getObject().getType());
         var className = objType.substring(1, objType.length() - 1);
