@@ -25,11 +25,9 @@ public class JasminUtils {
         fullClassnames = new HashMap<>();
 
         // Predefined classnames
-        fullClassnames.put("this", ollirResult.getOllirClass().getClassName());
-        // This will be get caught as STRING OLLIR element type.
-        // And classes cannot be named String, since it is an OLLIR reserved keyword
-        //imports.put("String", "java/lang/String");
-
+        var ollirClass = ollirResult.getOllirClass();
+        fullClassnames.put("this", ollirClass.getClassName());
+        fullClassnames.put(ollirClass.getClassName(), ollirClass.getClassFullyQualifiedName().replace('.', '/'));
         for (var fullImport : ollirResult.getOllirClass().getImports()) {
             var splitted = fullImport.split("\\.");
 
@@ -39,28 +37,54 @@ public class JasminUtils {
         }
     }
 
-
+    public String resolveClassname(String className) {
+        var resolved = fullClassnames.get(className);
+        if (resolved != null) {
+            return resolved;
+        }
+        if (importer.isImplicitImport(className)) {
+            return "java/lang/" + className;
+        }
+        return className.replace('.', '/');
+    }
 
     public String getTypePrefix(Type type) {
-        System.out.println("[TODO] JasminUtils.getTypePrefix(): Assumes it is always int, needs to be expanded");
-        return "i";
+        if (type instanceof BuiltinType builtinType) {
+            return switch (builtinType.getKind()) {
+                case INT32 -> "i";
+                case BOOLEAN -> "i";
+                case VOID -> "";
+                default -> "a";
+            };
+        }
+        if (type instanceof ArrayType) {
+            return "a";
+        }
+        if (type instanceof ClassType) {
+            return "a";
+        }
+        return "a";
     }
 
     public String getTypeDescriptor(Type type) {
-
         if (type instanceof BuiltinType builtinType) {
             return switch (builtinType.getKind()) {
                 case INT32 -> "I";
+                case BOOLEAN -> "Z";
+                case VOID -> "V";
                 default ->
                         throw new RuntimeException("Not implemented for element type '" + builtinType.getKind() + "'");
             };
         }
-
+        if (type instanceof ArrayType arrayType) {
+            return "[" + getTypeDescriptor(arrayType.getElementType());
+        }
+        if (type instanceof ClassType classType) {
+            var className = classType.getName();
+            return "L" + resolveClassname(className) + ";";
+        }
         throw new RuntimeException("Not implemented for element type '" + type + "'");
     }
-
-
-
 
     public String getModifier(AccessModifier accessModifier) {
         return accessModifier.name().toLowerCase() + " ";
@@ -69,17 +93,13 @@ public class JasminUtils {
     public String getLoad(Descriptor reg) {
         var prefix = getTypePrefix(reg.getVarType());
         var value = reg.getVirtualReg();
-
         return prefix + "load " + value;
     }
 
     public String getStore(Descriptor reg) {
         var prefix = getTypePrefix(reg.getVarType());
         var value = reg.getVirtualReg();
-
         return prefix + "store " + value;
     }
-
-
 
 }
