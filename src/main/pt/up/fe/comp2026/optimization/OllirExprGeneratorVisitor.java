@@ -50,6 +50,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         addVisit(NEW_OBJECT_WITH_SINGLE_ARG, this::visitNewObjectWithArgs);
         addVisit(NEW_OBJECT_WITH_ARGS, this::visitNewObjectWithArgs);
         addVisit(NEW_INT_ARRAY, this::visitNewIntArray);
+        addVisit(NEW_INT_ARRAY_EMPTY, this::visitNewIntArrayEmpty);
         addVisit(NEW_INT_ARRAY_WITH_INIT, this::visitNewIntArrayWithInit);
         addVisit(ARRAY_ACCESS, this::visitArrayAccess);
         addVisit(ARRAY_LENGTH, this::visitArrayLength);
@@ -439,6 +440,20 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         computation.append(sizeExpr.getComputation());
         computation.append(tempVarTyped).append(SPACE).append(ASSIGN).append(ollirArrayType).append(SPACE)
                 .append("new(array, ").append(sizeExpr.getCode()).append(")").append(ollirArrayType).append(END_STMT);
+
+        return new OllirExprResult(tempVarTyped, computation);
+    }
+
+    private OllirExprResult visitNewIntArrayEmpty(JmmNode node, Void unused) {
+        JmmType arrayType = types.getExprType(node);
+        String ollirArrayType = ollirTypes.toOllirType(arrayType);
+
+        String tempVar = ollirTypes.nextTemp();
+        String tempVarTyped = tempVar + ollirArrayType;
+
+        StringBuilder computation = new StringBuilder();
+        computation.append(tempVarTyped).append(SPACE).append(ASSIGN).append(ollirArrayType).append(SPACE)
+                .append("new(array, 0.i32)").append(ollirArrayType).append(END_STMT);
 
         return new OllirExprResult(tempVarTyped, computation);
     }
