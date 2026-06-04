@@ -14,6 +14,7 @@ import pt.up.fe.specs.util.utilities.StringLines;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -66,6 +67,12 @@ public class JasminGenerator {
         generators.put(CallInstruction.class, this::generateCall);
         generators.put(GetFieldInstruction.class, this::generateGetField);
         generators.put(PutFieldInstruction.class, this::generatePutField);
+        generators.put(ArrayOperand.class, this::generateArrayOperand);
+        generators.put(GotoInstruction.class, this::generateGoto);
+        generators.put(SingleOpCondInstruction.class, this::generateSingleOpCond);
+        generators.put(OpCondInstruction.class, this::generateOpCond);
+        generators.put(ArrayLengthInstruction.class, this::generateArrayLength);
+        generators.put(UnaryOpInstruction.class, this::generateUnaryOp);
     }
 
 
@@ -176,6 +183,13 @@ public class JasminGenerator {
 
         var bodyCode = new StringBuilder();
         for (var inst : method.getInstructions()) {
+            var labels = method.getLabels(inst);
+            if (labels != null && !labels.isEmpty()) {
+                for (var label : labels) {
+                    bodyCode.append(label).append(":").append(NL);
+                }
+            }
+
             var instCode = apply(inst);
             if (inst instanceof CallInstruction call && !(call.getReturnType() instanceof BuiltinType builtin && builtin.getKind() == BuiltinKind.VOID)) {
                 instCode += "pop" + NL;
@@ -213,25 +227,35 @@ public class JasminGenerator {
     private String generateAssign(AssignInstruction assign) {
         try {
             isInsideAssignment = true;
-
-
             var code = new StringBuilder();
-
-            // store value in the stack in destination
             var lhs = assign.getDest();
 
-            // generate code for loading what's on the right
-            code.append(apply(assign.getRhs()));
+            if (lhs instanceof ArrayOperand arrayOp) {
+                // 1. Load the array reference
+                var reg = currentMethod.getVarTable().get(arrayOp.getName());
+                code.append(types.getLoad(reg)).append(NL);
 
+                // 2. Load the index
+                var index = arrayOp.getIndexOperands().getFirst();
+                code.append(apply(index));
 
-            // Assume Operand
-            var operand = (Operand) lhs;
+                // 3. Load/evaluate the RHS value
+                code.append(apply(assign.getRhs()));
 
+                // 4. Store value in array
+                var type = arrayOp.getType();
+                var arrayStore = types.getTypePrefix(type) + "astore";
+                code.append(arrayStore).append(NL);
+            } else {
+                // Assume Operand (normal local variable store)
+                // generate code for loading what's on the right
+                code.append(apply(assign.getRhs()));
 
-            // get register
-            var reg = currentMethod.getVarTable().get(operand.getName());
-
-            code.append(types.getStore(reg)).append(NL);
+                var operand = (Operand) lhs;
+                // get register
+                var reg = currentMethod.getVarTable().get(operand.getName());
+                code.append(types.getStore(reg)).append(NL);
+            }
 
             return code.toString();
         } finally {
@@ -248,6 +272,9 @@ public class JasminGenerator {
     }
 
     private String generateOperand(Operand operand) {
+        if (operand instanceof ArrayOperand arrayOp) {
+            return generateArrayOperand(arrayOp);
+        }
         // get register
         var reg = currentMethod.getVarTable().get(operand.getName());
 
@@ -256,24 +283,32 @@ public class JasminGenerator {
 
 
     private String generateBinaryOp(BinaryOpInstruction binaryOp) {
-
         var code = new StringBuilder();
 
         // load values on the left and on the right
         code.append(apply(binaryOp.getLeftOperand()));
         code.append(apply(binaryOp.getRightOperand()));
 
-
         var typePrefix = types.getTypePrefix(binaryOp.getOperation().getTypeInfo());
 
         // apply operation
-        var op = switch (binaryOp.getOperation().getOpType()) {
-            case ADD -> "add";
-            case MUL -> "mul";
-            default -> throw new NotImplementedException(binaryOp.getOperation().getOpType());
-        };
-
-        code.append(typePrefix).append(op).append(NL);
+        var opType = binaryOp.getOperation().getOpType();
+        switch (opType) {
+            case ADD -> code.append(typePrefix).append("add").append(NL);
+            case SUB -> code.append(typePrefix).append("sub").append(NL);
+            case MUL -> code.append(typePrefix).append("mul").append(NL);
+            case DIV -> code.append(typePrefix).append("div").append(NL);
+            case REM -> code.append(typePrefix).append("rem").append(NL);
+            case LTH -> code.append(generateComparison("if_icmplt"));
+            case LTE -> code.append(generateComparison("if_icmple"));
+            case GTH -> code.append(generateComparison("if_icmpgt"));
+            case GTE -> code.append(generateComparison("if_icmpge"));
+            case EQ -> code.append(generateComparison("if_icmpeq"));
+            case NEQ -> code.append(generateComparison("if_icmpne"));
+            case LOGICAL_AND -> code.append("iand").append(NL);
+            case LOGICAL_OR -> code.append("ior").append(NL);
+            default -> throw new NotImplementedException(opType);
+        }
 
         return code.toString();
     }
@@ -394,6 +429,9 @@ public class JasminGenerator {
     }
 
     private String generateCall(CallInstruction call) {
+        if (call instanceof ArrayLengthInstruction arrayLength) {
+            return generateArrayLength(arrayLength);
+        }
         var code = new StringBuilder();
 
         // 1. Load receiver (if not static)
@@ -480,6 +518,89 @@ public class JasminGenerator {
         var fieldType = types.getTypeDescriptor(putField.getField().getType());
 
         code.append("putfield ").append(className).append("/").append(fieldName).append(" ").append(fieldType).append(NL);
+        return code.toString();
+    }
+
+    private String generateComparison(String branchInst) {
+        var labelTrue = "cmp_true_" + utils.nextLabel();
+        var labelEnd = "cmp_end_" + utils.nextLabel();
+        return branchInst + " " + labelTrue + NL +
+               "ldc 0" + NL +
+               "goto " + labelEnd + NL +
+               labelTrue + ":" + NL +
+               "ldc 1" + NL +
+               labelEnd + ":" + NL;
+    }
+
+    private String generateArrayOperand(ArrayOperand arrayOp) {
+        var code = new StringBuilder();
+        
+        // 1. Load array reference
+        var reg = currentMethod.getVarTable().get(arrayOp.getName());
+        code.append(types.getLoad(reg)).append(NL);
+        
+        // 2. Load index
+        var index = arrayOp.getIndexOperands().getFirst();
+        code.append(apply(index));
+        
+        // 3. Load element
+        var type = arrayOp.getType();
+        var arrayLoad = types.getTypePrefix(type) + "aload";
+        code.append(arrayLoad).append(NL);
+        
+        return code.toString();
+    }
+
+    private String generateGoto(GotoInstruction inst) {
+        return "goto " + inst.getLabel() + NL;
+    }
+
+    private String generateSingleOpCond(SingleOpCondInstruction inst) {
+        var code = new StringBuilder();
+        code.append(apply(inst.getCondition().getSingleOperand()));
+        code.append("ifne ").append(inst.getLabel()).append(NL);
+        return code.toString();
+    }
+
+    private String generateOpCond(OpCondInstruction inst) {
+        var code = new StringBuilder();
+        var opInst = inst.getCondition();
+        if (opInst instanceof BinaryOpInstruction binOp) {
+            code.append(apply(binOp.getLeftOperand()));
+            code.append(apply(binOp.getRightOperand()));
+            var opType = binOp.getOperation().getOpType();
+            var branchInst = switch (opType) {
+                case LTH -> "if_icmplt";
+                case LTE -> "if_icmple";
+                case GTH -> "if_icmpgt";
+                case GTE -> "if_icmpge";
+                case EQ -> "if_icmpeq";
+                case NEQ -> "if_icmpne";
+                default -> throw new NotImplementedException(opType);
+            };
+            code.append(branchInst).append(" ").append(inst.getLabel()).append(NL);
+        } else {
+            throw new NotImplementedException(opInst.getClass().getSimpleName());
+        }
+        return code.toString();
+    }
+
+    private String generateArrayLength(ArrayLengthInstruction inst) {
+        var code = new StringBuilder();
+        code.append(apply(inst.getCaller()));
+        code.append("arraylength").append(NL);
+        return code.toString();
+    }
+
+    private String generateUnaryOp(UnaryOpInstruction inst) {
+        var code = new StringBuilder();
+        code.append(apply(inst.getOperand()));
+        var opType = inst.getOperation().getOpType();
+        if (Objects.requireNonNull(opType) == OperationType.LOGICAL_NOT) {
+            code.append("ldc 1").append(NL).append("ixor").append(NL);
+        } else {
+            throw new NotImplementedException(opType);
+        }
         return code.toString();
     }
 }
