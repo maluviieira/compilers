@@ -64,6 +64,8 @@ public class JasminGenerator {
         generators.put(ReturnInstruction.class, this::generateReturn);
         generators.put(NewInstruction.class, this::generateNew);
         generators.put(CallInstruction.class, this::generateCall);
+        generators.put(GetFieldInstruction.class, this::generateGetField);
+        generators.put(PutFieldInstruction.class, this::generatePutField);
     }
 
 
@@ -441,6 +443,45 @@ public class JasminGenerator {
                 .append(className).append("/").append(methodName)
                 .append("(").append(params).append(")").append(returnType).append(NL);
 
+        return code.toString();
+    }
+
+    private String generateGetField(GetFieldInstruction getField) {
+        var code = new StringBuilder();
+        code.append(apply(getField.getObject()));
+
+        String className = "";
+        var object = getField.getObject();
+        if (object.getType() instanceof ClassType classType) {
+            className = types.getFullClassName(classType.getName());
+        } else {
+            className = types.getFullClassName(object.getName());
+        }
+
+        var fieldName = getField.getField().getName();
+        var fieldType = types.getTypeDescriptor(getField.getField().getType());
+
+        code.append("getfield ").append(className).append("/").append(fieldName).append(" ").append(fieldType).append(NL);
+        return code.toString();
+    }
+
+    private String generatePutField(PutFieldInstruction putField) {
+        var code = new StringBuilder();
+        code.append(apply(putField.getObject()));
+        code.append(apply(putField.getValue()));
+
+        String className = "";
+        var object = putField.getObject();
+        if (object.getType() instanceof ClassType classType) {
+            className = types.getFullClassName(classType.getName());
+        } else {
+            className = types.getFullClassName(object.getName());
+        }
+
+        var fieldName = putField.getField().getName();
+        var fieldType = types.getTypeDescriptor(putField.getField().getType());
+
+        code.append("putfield ").append(className).append("/").append(fieldName).append(" ").append(fieldType).append(NL);
         return code.toString();
     }
 }
