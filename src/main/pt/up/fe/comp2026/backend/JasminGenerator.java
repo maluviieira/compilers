@@ -247,13 +247,46 @@ public class JasminGenerator {
                 var arrayStore = types.getTypePrefix(type) + "astore";
                 code.append(arrayStore).append(NL);
             } else {
+                var operand = (Operand) lhs;
+                var reg = currentMethod.getVarTable().get(operand.getName());
+
+                // Optimization: iinc
+                if (assign.getRhs() instanceof BinaryOpInstruction binOp) {
+                    var opType = binOp.getOperation().getOpType();
+                    if (opType == OperationType.ADD || opType == OperationType.SUB) {
+                        Element left = binOp.getLeftOperand();
+                        Element right = binOp.getRightOperand();
+                        
+                        Operand op = null;
+                        LiteralElement lit = null;
+                        
+                        if (left instanceof Operand && ((Operand) left).getName().equals(operand.getName()) && right instanceof LiteralElement) {
+                            op = (Operand) left;
+                            lit = (LiteralElement) right;
+                        } else if (opType == OperationType.ADD && right instanceof Operand && ((Operand) right).getName().equals(operand.getName()) && left instanceof LiteralElement) {
+                            op = (Operand) right;
+                            lit = (LiteralElement) left;
+                        }
+                        
+                        if (op != null && lit != null) {
+                            try {
+                                int constVal = Integer.parseInt(lit.getLiteral());
+                                if (opType == OperationType.SUB) {
+                                    constVal = -constVal;
+                                }
+                                if (constVal >= -128 && constVal <= 127) {
+                                    return "iinc " + reg.getVirtualReg() + " " + constVal + NL;
+                                }
+                            } catch (NumberFormatException e) {
+                                // Fall back to normal assignment
+                            }
+                        }
+                    }
+                }
+
                 // Assume Operand (normal local variable store)
                 // generate code for loading what's on the right
                 code.append(apply(assign.getRhs()));
-
-                var operand = (Operand) lhs;
-                // get register
-                var reg = currentMethod.getVarTable().get(operand.getName());
                 code.append(types.getStore(reg)).append(NL);
             }
 
