@@ -128,7 +128,15 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         var code = new StringBuilder();
         code.append(rhs.getComputation());
 
-        boolean isField = table.getField(varName).isPresent();
+        boolean isField = false;
+        if (currentMethod != null) {
+            boolean isParam = currentMethod.parameters().stream()
+                    .anyMatch(p -> p.name().equals(varName));
+            boolean isLocal = currentMethod.getLocalVariable(varName).isPresent();
+            isField = !isParam && !isLocal && table.getField(varName).isPresent();
+        } else {
+            isField = table.getField(varName).isPresent();
+        }
         if (isField) {
             String thisRef = "this." + table.getClassName();
             code.append("putfield(").append(thisRef).append(", ")
