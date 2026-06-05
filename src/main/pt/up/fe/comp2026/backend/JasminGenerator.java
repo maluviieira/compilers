@@ -268,7 +268,22 @@ public class JasminGenerator {
     }
 
     private String generateLiteral(LiteralElement literal) {
-        return "ldc " + literal.getLiteral() + NL;
+        var valueStr = literal.getLiteral();
+        try {
+            int value = Integer.parseInt(valueStr);
+            if (value == -1) {
+                return "iconst_m1" + NL;
+            } else if (value >= 0 && value <= 5) {
+                return "iconst_" + value + NL;
+            } else if (value >= -128 && value <= 127) {
+                return "bipush " + value + NL;
+            } else if (value >= -32768 && value <= 32767) {
+                return "sipush " + value + NL;
+            }
+        } catch (NumberFormatException e) {
+            // Fall back to ldc for non-integers
+        }
+        return "ldc " + valueStr + NL;
     }
 
     private String generateOperand(Operand operand) {
