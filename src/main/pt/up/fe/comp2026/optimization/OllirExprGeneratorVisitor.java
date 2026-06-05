@@ -91,7 +91,8 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         var boolType = TypeUtils.boolType();
         String ollirBoolType = ollirTypes.toOllirType(boolType);
         String value = node.hasAttribute("value") ? node.get("value") : "true";
-        String code = value + ollirBoolType;
+        String numericValue = "true".equals(value) ? "1" : "0";
+        String code = numericValue + ollirBoolType;
         return new OllirExprResult(code);
     }
 

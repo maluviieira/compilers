@@ -384,7 +384,7 @@ public class JasminGenerator {
             var right = binOp.getRightOperand();
             return Math.max(getStackDepth(left), 1 + getStackDepth(right));
         } else if (inst instanceof UnaryOpInstruction unaryOp) {
-            return getStackDepth(unaryOp.getOperand());
+            return 1 + getStackDepth(unaryOp.getOperand());
         } else if (inst instanceof CallInstruction call) {
             boolean isStatic = call instanceof InvokeStaticInstruction;
             boolean isNew = call instanceof NewInstruction;
