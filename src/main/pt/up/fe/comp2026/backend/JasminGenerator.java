@@ -247,13 +247,46 @@ public class JasminGenerator {
                 var arrayStore = types.getTypePrefix(type) + "astore";
                 code.append(arrayStore).append(NL);
             } else {
+                var operand = (Operand) lhs;
+                var reg = currentMethod.getVarTable().get(operand.getName());
+
+                // Optimization: iinc
+                if (assign.getRhs() instanceof BinaryOpInstruction binOp) {
+                    var opType = binOp.getOperation().getOpType();
+                    if (opType == OperationType.ADD || opType == OperationType.SUB) {
+                        Element left = binOp.getLeftOperand();
+                        Element right = binOp.getRightOperand();
+                        
+                        Operand op = null;
+                        LiteralElement lit = null;
+                        
+                        if (left instanceof Operand && ((Operand) left).getName().equals(operand.getName()) && right instanceof LiteralElement) {
+                            op = (Operand) left;
+                            lit = (LiteralElement) right;
+                        } else if (opType == OperationType.ADD && right instanceof Operand && ((Operand) right).getName().equals(operand.getName()) && left instanceof LiteralElement) {
+                            op = (Operand) right;
+                            lit = (LiteralElement) left;
+                        }
+                        
+                        if (op != null && lit != null) {
+                            try {
+                                int constVal = Integer.parseInt(lit.getLiteral());
+                                if (opType == OperationType.SUB) {
+                                    constVal = -constVal;
+                                }
+                                if (constVal >= -128 && constVal <= 127) {
+                                    return "iinc " + reg.getVirtualReg() + " " + constVal + NL;
+                                }
+                            } catch (NumberFormatException e) {
+                                // Fall back to normal assignment
+                            }
+                        }
+                    }
+                }
+
                 // Assume Operand (normal local variable store)
                 // generate code for loading what's on the right
                 code.append(apply(assign.getRhs()));
-
-                var operand = (Operand) lhs;
-                // get register
-                var reg = currentMethod.getVarTable().get(operand.getName());
                 code.append(types.getStore(reg)).append(NL);
             }
 
@@ -268,7 +301,22 @@ public class JasminGenerator {
     }
 
     private String generateLiteral(LiteralElement literal) {
-        return "ldc " + literal.getLiteral() + NL;
+        var valueStr = literal.getLiteral();
+        try {
+            int value = Integer.parseInt(valueStr);
+            if (value == -1) {
+                return "iconst_m1" + NL;
+            } else if (value >= 0 && value <= 5) {
+                return "iconst_" + value + NL;
+            } else if (value >= -128 && value <= 127) {
+                return "bipush " + value + NL;
+            } else if (value >= -32768 && value <= 32767) {
+                return "sipush " + value + NL;
+            }
+        } catch (NumberFormatException e) {
+            // Fall back to ldc for non-integers
+        }
+        return "ldc " + valueStr + NL;
     }
 
     private String generateOperand(Operand operand) {
@@ -369,7 +417,7 @@ public class JasminGenerator {
             var right = binOp.getRightOperand();
             return Math.max(getStackDepth(left), 1 + getStackDepth(right));
         } else if (inst instanceof UnaryOpInstruction unaryOp) {
-            return getStackDepth(unaryOp.getOperand());
+            return 1 + getStackDepth(unaryOp.getOperand());
         } else if (inst instanceof CallInstruction call) {
             boolean isStatic = call instanceof InvokeStaticInstruction;
             boolean isNew = call instanceof NewInstruction;
