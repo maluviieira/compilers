@@ -571,46 +571,130 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         return new OllirExprResult(tempVarTyped, computation);
     }
 
-    private OllirExprResult visitPreIncrement(JmmNode node, Void unused) {
-        var inner = visit(node.getChild(0));
+    private OllirExprResult handleIncrementDecrement(JmmNode node, boolean isIncrement) {
+        JmmNode target = node.getChild(0);
+        while (PARENTHESIS.check(target)) {
+            target = target.getChild(0);
+        }
 
         JmmType type = types.getExprType(node);
         String ollirType = ollirTypes.toOllirType(type);
-
         StringBuilder computation = new StringBuilder();
-        computation.append(inner.getComputation());
 
-        String tempVarTyped = ollirTypes.nextTemp() + ollirType;
-        String one = "1" + ollirType;
+        if (VAR_REF_EXPR.check(target)) {
+            var varName = target.get("name");
+            boolean isField = false;
+            if (currentMethod != null) {
+                boolean isParam = currentMethod.parameters().stream()
+                        .anyMatch(p -> p.name().equals(varName));
+                boolean isLocal = currentMethod.getLocalVariable(varName).isPresent();
+                isField = !isParam && !isLocal && table.getField(varName).isPresent();
+            } else {
+                isField = table.getField(varName).isPresent();
+            }
 
-        computation.append(tempVarTyped).append(SPACE)
-                .append(ASSIGN).append(ollirType).append(SPACE)
-                .append(inner.getCode()).append(SPACE)
-                .append("+").append(ollirType).append(SPACE)
-                .append(one).append(END_STMT);
+            if (isField) {
+                String className = table.getClassName();
+                String fieldId = ollirTypes.sanitizeId(varName) + ollirType;
+                String tempVarTyped = ollirTypes.nextTemp() + ollirType;
+                String thisRef = "this." + className;
 
-        return new OllirExprResult(tempVarTyped, computation);
+                // 1. getfield
+                computation.append(tempVarTyped).append(SPACE)
+                        .append(ASSIGN).append(ollirType).append(SPACE)
+                        .append("getfield(").append(thisRef).append(", ").append(fieldId).append(")").append(ollirType).append(END_STMT);
+
+                // 2. increment/decrement
+                computation.append(tempVarTyped).append(SPACE)
+                        .append(ASSIGN).append(ollirType).append(SPACE)
+                        .append(tempVarTyped).append(SPACE)
+                        .append(isIncrement ? "+" : "-").append(ollirType).append(SPACE)
+                        .append("1").append(ollirType).append(END_STMT);
+
+                // 3. putfield
+                computation.append("putfield(").append(thisRef).append(", ").append(fieldId)
+                        .append(", ").append(tempVarTyped).append(")").append(ollirType).append(END_STMT);
+
+                return new OllirExprResult(tempVarTyped, computation);
+            } else {
+                String id = ollirTypes.sanitizeId(varName);
+                String varTyped = id + ollirType;
+
+                computation.append(varTyped).append(SPACE)
+                        .append(ASSIGN).append(ollirType).append(SPACE)
+                        .append(varTyped).append(SPACE)
+                        .append(isIncrement ? "+" : "-").append(ollirType).append(SPACE)
+                        .append("1").append(ollirType).append(END_STMT);
+
+                return new OllirExprResult(varTyped, computation);
+            }
+        } else if (FIELD_ACCESS.check(target)) {
+            var objExpr = visit(target.getChild(0));
+            var fieldName = target.get("name");
+
+            computation.append(objExpr.getComputation());
+
+            String tempVarTyped = ollirTypes.nextTemp() + ollirType;
+            String fieldId = ollirTypes.sanitizeId(fieldName) + ollirType;
+
+            // 1. getfield
+            computation.append(tempVarTyped).append(SPACE)
+                    .append(ASSIGN).append(ollirType).append(SPACE)
+                    .append("getfield(").append(objExpr.getCode()).append(", ").append(fieldId).append(")").append(ollirType).append(END_STMT);
+
+            // 2. increment/decrement
+            computation.append(tempVarTyped).append(SPACE)
+                    .append(ASSIGN).append(ollirType).append(SPACE)
+                    .append(tempVarTyped).append(SPACE)
+                    .append(isIncrement ? "+" : "-").append(ollirType).append(SPACE)
+                    .append("1").append(ollirType).append(END_STMT);
+
+            // 3. putfield
+            computation.append("putfield(").append(objExpr.getCode()).append(", ").append(fieldId)
+                    .append(", ").append(tempVarTyped).append(")").append(ollirType).append(END_STMT);
+
+            return new OllirExprResult(tempVarTyped, computation);
+        } else if (ARRAY_ACCESS.check(target)) {
+            var arrayNode = target.getObject(JmmAttributes.ARRAY_ACCESS.OBJ, JmmNode.class);
+            var indexNode = target.getObject(JmmAttributes.ARRAY_ACCESS.INDEX, JmmNode.class);
+
+            var arrayExpr = visit(arrayNode);
+            var indexExpr = visit(indexNode);
+
+            computation.append(arrayExpr.getComputation());
+            computation.append(indexExpr.getComputation());
+
+            String tempVarTyped = ollirTypes.nextTemp() + ollirType;
+            String arrayCode = arrayExpr.getCode();
+            String arrayNameOnly = arrayCode.substring(0, arrayCode.indexOf('.'));
+
+            // 1. load element
+            computation.append(tempVarTyped).append(SPACE).append(ASSIGN).append(ollirType).append(SPACE)
+                    .append(arrayNameOnly).append("[").append(indexExpr.getCode()).append("]").append(ollirType).append(END_STMT);
+
+            // 2. increment/decrement
+            computation.append(tempVarTyped).append(SPACE).append(ASSIGN).append(ollirType).append(SPACE)
+                    .append(tempVarTyped).append(SPACE)
+                    .append(isIncrement ? "+" : "-").append(ollirType).append(SPACE)
+                    .append("1").append(ollirType).append(END_STMT);
+
+            // 3. store element
+            computation.append(arrayNameOnly).append("[").append(indexExpr.getCode()).append("]").append(ollirType)
+                    .append(SPACE).append(ASSIGN).append(ollirType).append(SPACE)
+                    .append(tempVarTyped).append(END_STMT);
+
+            return new OllirExprResult(tempVarTyped, computation);
+        } else {
+            throw new RuntimeException("Unsupported target for increment/decrement: " + target.getKind());
+        }
+    }
+
+    private OllirExprResult visitPreIncrement(JmmNode node, Void unused) {
+        return handleIncrementDecrement(node, true);
     }
 
     private OllirExprResult visitPreDecrement(JmmNode node, Void unused) {
-        var inner = visit(node.getChild(0));
-
-        JmmType type = types.getExprType(node);
-        String ollirType = ollirTypes.toOllirType(type);
-
-        StringBuilder computation = new StringBuilder();
-        computation.append(inner.getComputation());
-
-        String tempVarTyped = ollirTypes.nextTemp() + ollirType;
-        String one = "1" + ollirType;
-
-        computation.append(tempVarTyped).append(SPACE)
-                .append(ASSIGN).append(ollirType).append(SPACE)
-                .append(inner.getCode()).append(SPACE)
-                .append("-").append(ollirType).append(SPACE)
-                .append(one).append(END_STMT);
-
-        return new OllirExprResult(tempVarTyped, computation);
+        return handleIncrementDecrement(node, false);
     }
 
     private OllirExprResult visitFieldAccess(JmmNode node, Void unused) {
