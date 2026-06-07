@@ -689,23 +689,71 @@ public class JasminGenerator {
         var code = new StringBuilder();
         var opInst = inst.getCondition();
         if (opInst instanceof BinaryOpInstruction binOp) {
-            code.append(apply(binOp.getLeftOperand()));
-            code.append(apply(binOp.getRightOperand()));
+            var left = binOp.getLeftOperand();
+            var right = binOp.getRightOperand();
             var opType = binOp.getOperation().getOpType();
-            var branchInst = switch (opType) {
-                case LTH -> "if_icmplt";
-                case LTE -> "if_icmple";
-                case GTH -> "if_icmpgt";
-                case GTE -> "if_icmpge";
-                case EQ -> "if_icmpeq";
-                case NEQ -> "if_icmpne";
-                default -> throw new NotImplementedException(opType);
-            };
-            code.append(branchInst).append(" ").append(inst.getLabel()).append(NL);
+
+            // Optimize when comparing against literal 0
+            if (left instanceof LiteralElement litLeft && isZero(litLeft)) {
+                code.append(apply(right));
+                code.append(zeroBranchInstFlipped(opType)).append(" ").append(inst.getLabel()).append(NL);
+            } else if (right instanceof LiteralElement litRight && isZero(litRight)) {
+                code.append(apply(left));
+                code.append(zeroBranchInst(opType)).append(" ").append(inst.getLabel()).append(NL);
+            } else {
+                code.append(apply(left));
+                code.append(apply(right));
+                var branchInst = switch (opType) {
+                    case LTH -> "if_icmplt";
+                    case LTE -> "if_icmple";
+                    case GTH -> "if_icmpgt";
+                    case GTE -> "if_icmpge";
+                    case EQ -> "if_icmpeq";
+                    case NEQ -> "if_icmpne";
+                    default -> throw new NotImplementedException(opType);
+                };
+                code.append(branchInst).append(" ").append(inst.getLabel()).append(NL);
+            }
+        } else if (opInst instanceof UnaryOpInstruction unaryOp
+                && unaryOp.getOperation().getOpType() == OperationType.LOGICAL_NOT) {
+            code.append(apply(unaryOp.getOperand()));
+            code.append("ifeq ").append(inst.getLabel()).append(NL);
         } else {
             throw new NotImplementedException(opInst.getClass().getSimpleName());
         }
         return code.toString();
+    }
+
+    private boolean isZero(LiteralElement literal) {
+        try {
+            return Integer.parseInt(literal.getLiteral()) == 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private String zeroBranchInst(OperationType opType) {
+        return switch (opType) {
+            case LTH -> "iflt";
+            case LTE -> "ifle";
+            case GTH -> "ifgt";
+            case GTE -> "ifge";
+            case EQ -> "ifeq";
+            case NEQ -> "ifne";
+            default -> throw new NotImplementedException(opType);
+        };
+    }
+
+    private String zeroBranchInstFlipped(OperationType opType) {
+        return switch (opType) {
+            case LTH -> "ifgt";
+            case LTE -> "ifge";
+            case GTH -> "iflt";
+            case GTE -> "ifle";
+            case EQ -> "ifeq";
+            case NEQ -> "ifne";
+            default -> throw new NotImplementedException(opType);
+        };
     }
 
     private String generateArrayLength(ArrayLengthInstruction inst) {

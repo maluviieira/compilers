@@ -61,20 +61,42 @@ public class StmtVisitor extends AnalysisVisitor {
     }
 
     private Void visitForStmt(JmmNode jmmNode, SymbolTable table) {
-        JmmNode initNode = jmmNode.getChild(0);
-        JmmNode conditionNode = jmmNode.getChild(1);
-        JmmNode updateNode = jmmNode.getChild(2);
+        var children = jmmNode.getChildren();
+        int numChildren = children.size();
 
-        // Verificação da condição
-        if (!conditionNode.getKind().equals("EmptyNode")) {
+        // Last child is always the body
+        int idx = 0;
+
+        // Optional: forInit (FOR_INIT kind)
+        JmmNode initNode = null;
+        if (idx < numChildren - 1 && children.get(idx).getKind() == JmmKind.FOR_INIT) {
+            initNode = children.get(idx);
+            idx++;
+        }
+
+        // Optional: condition (expr node - not FOR_INIT, not FOR_UPDATE, not the body)
+        JmmNode conditionNode = null;
+        if (idx < numChildren - 1 && children.get(idx).getKind() != JmmKind.FOR_UPDATE) {
+            conditionNode = children.get(idx);
+            idx++;
+        }
+
+        // Optional: forUpdate (FOR_UPDATE kind)
+        JmmNode updateNode = null;
+        if (idx < numChildren - 1 && children.get(idx).getKind() == JmmKind.FOR_UPDATE) {
+            updateNode = children.get(idx);
+        }
+
+        // Check condition type
+        if (conditionNode != null) {
             JmmType condType = typeUtils.getExprType(conditionNode);
             if (condType == null || !typeUtils.areTypesCompatible(JmmPrimitiveType.BOOLEAN, condType)) {
                 addSemanticError(jmmNode, "For loop condition must evaluate to a boolean.");
             }
         }
 
-        // Verificação de tipos em init
-        if (!initNode.getKind().equals("EmptyNode")) {
+        // Check init type
+        if (initNode != null) {
             String varName = initNode.get("name");
             JmmNode exprNode = initNode.getChild(0);
             JmmType exprType = typeUtils.getExprType(exprNode);
@@ -84,8 +106,8 @@ public class StmtVisitor extends AnalysisVisitor {
             }
         }
 
-        // Verificação de tipos em update
-        if (!updateNode.getKind().equals("EmptyNode")) {
+        // Check update type
+        if (updateNode != null) {
             if (updateNode.hasAttribute("name")) {
                 String varName = updateNode.get("name");
                 JmmNode exprNode = updateNode.getChild(0);

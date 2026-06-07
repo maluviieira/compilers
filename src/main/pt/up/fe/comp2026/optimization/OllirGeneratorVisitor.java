@@ -269,14 +269,38 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
     private String visitForStmt(JmmNode node, Void unused) {
-        JmmNode initNode = node.getChild(0);
-        JmmNode condNode = node.getChild(1);
-        JmmNode updateNode = node.getChild(2);
-        JmmNode bodyNode = node.getChild(3);
+        var children = node.getChildren();
+        int numChildren = children.size();
+
+        // Last child is always the body
+        int idx = 0;
+
+        // Optional: forInit (FOR_INIT kind)
+        JmmNode initNode = null;
+        if (idx < numChildren - 1 && children.get(idx).getKind() == FOR_INIT) {
+            initNode = children.get(idx);
+            idx++;
+        }
+
+        // Optional: condition (expr node - not FOR_INIT, not FOR_UPDATE, not the body)
+        JmmNode condNode = null;
+        if (idx < numChildren - 1 && children.get(idx).getKind() != FOR_UPDATE) {
+            condNode = children.get(idx);
+            idx++;
+        }
+
+        // Optional: forUpdate (FOR_UPDATE kind)
+        JmmNode updateNode = null;
+        if (idx < numChildren - 1 && children.get(idx).getKind() == FOR_UPDATE) {
+            updateNode = children.get(idx);
+        }
+
+        // Body is always the last child
+        JmmNode bodyNode = children.get(numChildren - 1);
 
         StringBuilder code = new StringBuilder();
 
-        if (!initNode.getKind().equals("EmptyNode")) {
+        if (initNode != null) {
             code.append(genForAssignment(initNode));
         }
 
@@ -286,7 +310,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         code.append(condLabel).append(":\n");
 
-        if (!condNode.getKind().equals("EmptyNode")) {
+        if (condNode != null) {
             var condResult = exprVisitor.visit(condNode);
             code.append(condResult.getComputation());
             code.append("if(").append(condResult.getCode()).append(") goto ").append(bodyLabel).append(";\n");
@@ -295,7 +319,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         code.append(bodyLabel).append(":\n");
         code.append(visit(bodyNode));
-        if (!updateNode.getKind().equals("EmptyNode")) {
+        if (updateNode != null) {
             code.append(genForAssignment(updateNode));
         }
         code.append("goto ").append(condLabel).append(";\n");
