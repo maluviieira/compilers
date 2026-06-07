@@ -1,50 +1,48 @@
 # Compiler Project
 
-For the last delivery (CP3), complete the following sections.
+- Constança Ferreira - up202306850
+- Diana Magro - up202305465
+- Maria Inês Pinho - up202306659
+- Maria Luiza Vieira - up202304306
 
 ## Participation
 
-The percentage of contribution of each colleague (on a total of 100%). E.g., for groups of 4 where everyone contributed equally, the percentage will be 25% each, for groups of 3 it will be 33.(3)%.
-
-[Student 1] - [percentage]% 
-[Student 2] - [percentage]% 
-[Student 3] - [percentage]% 
-[Student 4] - [percentage]% 
+- Constança Ferreira - 25% 
+- Diana Magro - 25% 
+- Maria Inês Pinho - 25% 
+- Maria Luiza Vieira - 25% 
 
 
 ## Self-evaluation
 
-A self-evaluation (just a grade from 0 to 20) of the overall project, as well as of each element of the group.
+- **Overall: 19**
 
-
-
-
+- Constança Ferreira: 19
+- Diana Magro: 17
+- Maria Inês Pinho: 19
+- Maria Luiza Vieira: 19
 
 
 ## Extensions developed
 
-Extensions developed and which stage its development stopped (e.g. you might have started developing the for loops in the parser, but did not continue its development.
-
-
-
-
-
+- Declarations: Arbitrary Position and Method Visibility (completed)
+- Statements: For Loop (completed)
+- Entities and operations: Additional Arithmetic and Additional Logical (completed)
+- Calls: Local Static methods, New With Arguments and Implicit this (completed)
+- Arrays: Initializer and Array Semantics (completed)
+- Optimization: Const. Prop. & Folding, Branch Elimination and Dead Code Elimination (completed)
 
 
 ## Declaration of AI Tools Used
 
-Please choose one of the two options  about AI tools use. In case tools where used, enumerate which ones, and the specific use.
-
-Finally, check the box regarding responsibility for the work.
-
 AI tools/services used in this work:
 
 [] No AI tools were used.
-[] The following tools were used:
- - [Name]: [specific use]
- - [Name]: [specific use]
+[X] The following tools were used:
+ - Gemini CLI: Help understand the project, clarify doubts, and debugging.
+ - GitHub Copilot: Help understand the project, clarify doubts, and debugging.
 
-[] All content has been reviewed, understood, validated, and we assume full responsibility for the work in this repository.
+[X] All content has been reviewed, understood, validated, and we assume full responsibility for the work in this repository.
 
 
 # Repository Structure
