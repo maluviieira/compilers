@@ -25,9 +25,13 @@ public class JasminUtils {
         fullClassnames = new HashMap<>();
 
         // Predefined classnames
-        var ollirClass = ollirResult.getOllirClass();
-        fullClassnames.put("this", ollirClass.getClassName());
-        fullClassnames.put(ollirClass.getClassName(), ollirClass.getClassFullyQualifiedName().replace('.', '/'));
+        var ownFullyQualified = ollirResult.getOllirClass().getClassFullyQualifiedName().replace('.', '/');
+        fullClassnames.put("this", ownFullyQualified);
+        fullClassnames.put(ollirResult.getOllirClass().getClassName(), ownFullyQualified);
+        // This will be get caught as STRING OLLIR element type.
+        // And classes cannot be named String, since it is an OLLIR reserved keyword
+        //imports.put("String", "java/lang/String");
+
         for (var fullImport : ollirResult.getOllirClass().getImports()) {
             var splitted = fullImport.split("\\.");
 
@@ -37,54 +41,81 @@ public class JasminUtils {
         }
     }
 
-    public String resolveClassname(String className) {
-        var resolved = fullClassnames.get(className);
-        if (resolved != null) {
-            return resolved;
+
+    public String getFullClassName(String simpleClassName) {
+        if (simpleClassName == null || simpleClassName.isEmpty()) {
+            return "java/lang/Object";
         }
-        if (importer.isImplicitImport(className)) {
-            return "java/lang/" + className;
+        
+        // Check if it's in the imports table
+        if (fullClassnames.containsKey(simpleClassName)) {
+            return fullClassnames.get(simpleClassName);
         }
-        return className.replace('.', '/');
+        
+        // Try to load it from classpath
+        try {
+            Class<?> cls = Class.forName(simpleClassName);
+            return cls.getName().replace('.', '/');
+        } catch (Exception e) {
+            try {
+                Class<?> cls = Class.forName("java.lang." + simpleClassName);
+                return cls.getName().replace('.', '/');
+            } catch (Exception e2) {
+                // Default to java/lang/Object if not found
+                return "java/lang/Object";
+            }
+        }
     }
 
     public String getTypePrefix(Type type) {
+        
+        if (type instanceof ArrayType) {
+            // Array references use 'a' (aload, astore)
+            return "a";
+        }
+        
         if (type instanceof BuiltinType builtinType) {
             return switch (builtinType.getKind()) {
                 case INT32 -> "i";
-                case BOOLEAN -> "i";
-                case VOID -> "";
-                default -> "a";
+                case BOOLEAN -> "i";  // Booleans use int instructions in JVM
+                case STRING -> "a";  // String is a reference type
+                default -> "i";  // Default to int
             };
         }
-        if (type instanceof ArrayType) {
-            return "a";
-        }
-        if (type instanceof ClassType) {
-            return "a";
-        }
+        
+        // Object/reference types use 'a'
         return "a";
     }
 
     public String getTypeDescriptor(Type type) {
+
+        if (type instanceof ArrayType arrayType) {
+            // For arrays, prepend "[" to the element type descriptor
+            var elementDescriptor = getTypeDescriptor(arrayType.getElementType());
+            return "[" + elementDescriptor;
+        }
+
         if (type instanceof BuiltinType builtinType) {
             return switch (builtinType.getKind()) {
                 case INT32 -> "I";
                 case BOOLEAN -> "Z";
                 case VOID -> "V";
+                case STRING -> "Ljava/lang/String;";
                 default ->
                         throw new RuntimeException("Not implemented for element type '" + builtinType.getKind() + "'");
             };
         }
-        if (type instanceof ArrayType arrayType) {
-            return "[" + getTypeDescriptor(arrayType.getElementType());
-        }
+
+        // Handle object/reference types
         if (type instanceof ClassType classType) {
             var className = classType.getName();
-            return "L" + resolveClassname(className) + ";";
+            var fullClassName = getFullClassName(className);
+            return "L" + fullClassName + ";";
         }
+
         throw new RuntimeException("Not implemented for element type '" + type + "'");
     }
+
 
     public String getModifier(AccessModifier accessModifier) {
         if (accessModifier == AccessModifier.DEFAULT) {
@@ -96,13 +127,23 @@ public class JasminUtils {
     public String getLoad(Descriptor reg) {
         var prefix = getTypePrefix(reg.getVarType());
         var value = reg.getVirtualReg();
+
+        if (value >= 0 && value <= 3) {
+            return prefix + "load_" + value;
+        }
         return prefix + "load " + value;
     }
 
     public String getStore(Descriptor reg) {
         var prefix = getTypePrefix(reg.getVarType());
         var value = reg.getVirtualReg();
+
+        if (value >= 0 && value <= 3) {
+            return prefix + "store_" + value;
+        }
         return prefix + "store " + value;
     }
+
+
 
 }

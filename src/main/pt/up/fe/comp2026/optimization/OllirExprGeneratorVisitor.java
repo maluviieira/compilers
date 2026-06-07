@@ -1,6 +1,7 @@
 package pt.up.fe.comp2026.optimization;
 
 import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
+import pt.up.fe.comp.jmm.analysis.table.Signature;
 import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmClassType;
@@ -8,9 +9,11 @@ import pt.up.fe.comp.jmm.ast.AJmmVisitor;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
+import pt.up.fe.comp2026.symboltable.JmmSymbolTable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
 
@@ -275,6 +278,88 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         return args;
     }
 
+    private List<JmmType> resolveParamTypes(JmmNode node) {
+        String methodName = node.hasAttribute("methodName") ? node.get("methodName") : node.get("name");
+
+        var args = new ArrayList<JmmType>();
+        var argNodes = node.hasAttribute("methodName") ? getImplicitArgs(node) : getExplicitArgs(node);
+        for (var argNode : argNodes) {
+            try {
+                args.add(types.getExprType(argNode));
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        var signature = new Signature(methodName, args);
+        var method = table.getMethod(signature);
+        if (method.isPresent()) {
+            return method.get().parameters().stream().map(p -> p.type()).toList();
+        }
+
+        var methods = table.getMethods(methodName);
+        for (var m : methods) {
+            if (m.parameters().size() == args.size()) {
+                boolean compatible = true;
+                for (int i = 0; i < args.size(); i++) {
+                    var paramType = m.parameters().get(i).type();
+                    var argType = args.get(i);
+                    if (!argType.equals(paramType) && !(argType instanceof JmmClassType && paramType instanceof JmmClassType)) {
+                        compatible = false;
+                        break;
+                    }
+                }
+                if (compatible) {
+                    return m.parameters().stream().map(p -> p.type()).toList();
+                }
+            }
+        }
+
+        // Try imported class lookup for receiver-based calls
+        if (table instanceof JmmSymbolTable jmmTable) {
+            boolean hasReceiver = !node.hasAttribute("methodName") && node.getNumChildren() > 0;
+            if (hasReceiver) {
+                var receiverNode = node.getChild(0);
+                JmmType receiverType = null;
+                try {
+                    receiverType = types.getExprType(receiverNode);
+                } catch (Exception e) { }
+                if (receiverType instanceof JmmClassType classType) {
+                    var fqn = classType.fullyQualifiedName();
+                    var importedTableOpt = jmmTable.getImportedSymbolTable(fqn);
+                    if (importedTableOpt.isEmpty()) {
+                        var simpleName = classType.name();
+                        importedTableOpt = jmmTable.getImportedSymbolTable(simpleName);
+                    }
+                    if (importedTableOpt.isPresent()) {
+                        var importedMethods = importedTableOpt.get().getMethods(methodName);
+                        for (var m : importedMethods) {
+                            if (m.parameters().size() == args.size()) {
+                                return m.parameters().stream().map(p -> p.type()).toList();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private OllirExprResult widenThisType(OllirExprResult argResult, JmmType expectedType) {
+        String code = argResult.getCode();
+        if (code == null || !code.startsWith("this.")) {
+            return argResult;
+        }
+        String expectedOllirType = ollirTypes.toOllirType(expectedType);
+        String expectedTypeName = expectedOllirType.startsWith(".") ? expectedOllirType.substring(1) : expectedOllirType;
+        String currentThisType = code.substring("this.".length());
+        if (currentThisType.equals(expectedTypeName)) {
+            return argResult;
+        }
+        return new OllirExprResult("this." + expectedTypeName, argResult.getComputation());
+    }
+
     private OllirExprResult visitExplicitMethodCall(JmmNode node, Void unused) {
         var methodName = ollirTypes.sanitizeId(node.get("name"));
         var receiverNode = node.getChild(0);
@@ -298,10 +383,15 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
             receiverCode = receiverResult.getCode();
         }
 
+        var paramTypes = resolveParamTypes(node);
         var argNodes = getExplicitArgs(node);
         var argResults = new ArrayList<OllirExprResult>();
-        for (var argNode : argNodes) {
+        for (int i = 0; i < argNodes.size(); i++) {
+            var argNode = argNodes.get(i);
             var argResult = visit(argNode);
+            if (paramTypes != null && i < paramTypes.size()) {
+                argResult = widenThisType(argResult, paramTypes.get(i));
+            }
             argResults.add(argResult);
             computation.append(argResult.getComputation());
         }
@@ -349,10 +439,15 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
             receiverCode = "this." + className;
         }
 
+        var paramTypes = resolveParamTypes(node);
         var argNodes = getImplicitArgs(node);
         var argResults = new ArrayList<OllirExprResult>();
-        for (var argNode : argNodes) {
+        for (int i = 0; i < argNodes.size(); i++) {
+            var argNode = argNodes.get(i);
             var argResult = visit(argNode);
+            if (paramTypes != null && i < paramTypes.size()) {
+                argResult = widenThisType(argResult, paramTypes.get(i));
+            }
             argResults.add(argResult);
             computation.append(argResult.getComputation());
         }
