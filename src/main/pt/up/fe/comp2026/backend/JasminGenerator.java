@@ -346,15 +346,31 @@ public class JasminGenerator {
 
     private String generateBinaryOp(BinaryOpInstruction binaryOp) {
         var code = new StringBuilder();
+        var opType = binaryOp.getOperation().getOpType();
+        var left = binaryOp.getLeftOperand();
+        var right = binaryOp.getRightOperand();
+
+        if (opType == OperationType.LTH || opType == OperationType.LTE ||
+            opType == OperationType.GTH || opType == OperationType.GTE ||
+            opType == OperationType.EQ || opType == OperationType.NEQ) {
+            if (left instanceof LiteralElement lit && isZero(lit)) {
+                code.append(apply(right));
+                code.append(generateComparison(zeroBranchInstFlipped(opType)));
+                return code.toString();
+            } else if (right instanceof LiteralElement lit && isZero(lit)) {
+                code.append(apply(left));
+                code.append(generateComparison(zeroBranchInst(opType)));
+                return code.toString();
+            }
+        }
 
         // load values on the left and on the right
-        code.append(apply(binaryOp.getLeftOperand()));
-        code.append(apply(binaryOp.getRightOperand()));
+        code.append(apply(left));
+        code.append(apply(right));
 
         var typePrefix = types.getTypePrefix(binaryOp.getOperation().getTypeInfo());
 
         // apply operation
-        var opType = binaryOp.getOperation().getOpType();
         switch (opType) {
             case ADD -> code.append(typePrefix).append("add").append(NL);
             case SUB -> code.append(typePrefix).append("sub").append(NL);
