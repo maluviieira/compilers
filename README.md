@@ -4,12 +4,32 @@ For the last delivery (CP3), complete the following sections.
 
 ## Participation
 
-The sum of the participations should be 100%, for a group of four elements with balanced participation, this corresponds to 25% participation each.
+The percentage of contribution of each colleague (on a total of 100%). E.g., for groups of 4 where everyone contributed equally, the percentage will be 25% each, for groups of 3 it will be 33.(3)%.
 
 [Student 1] - [percentage]% 
 [Student 2] - [percentage]% 
 [Student 3] - [percentage]% 
 [Student 4] - [percentage]% 
+
+
+## Self-evaluation
+
+A self-evaluation (just a grade from 0 to 20) of the overall project, as well as of each element of the group.
+
+
+
+
+
+
+## Extensions developed
+
+Extensions developed and which stage its development stopped (e.g. you might have started developing the for loops in the parser, but did not continue its development.
+
+
+
+
+
+
 
 ## Declaration of AI Tools Used
 
