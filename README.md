@@ -5,23 +5,8 @@
 - Maria Inês Pinho - up202306659
 - Maria Luiza Vieira - up202304306
 
-## Participation
+### Final Grade: 19,17
 
-- Constança Ferreira - 25% 
-- Diana Magro - 25% 
-- Maria Inês Pinho - 25% 
-- Maria Luiza Vieira - 25% 
-
-
-## Self-evaluation
-
-- **Overall: 19**
-
-
-- Constança Ferreira: 19
-- Diana Magro: 17
-- Maria Inês Pinho: 19
-- Maria Luiza Vieira: 19
 
 
 ## Extensions developed
